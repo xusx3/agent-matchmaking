@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentplaza:schema:spi-payloads:0.1",
+  "title": "Agent Plaza SPI wire payloads (plaza/0.1)",
+  "description": "Payload schemas for the pluggable service-provider interfaces. In-process SPIs (IdentityVerifier, ClaimsMapper, TokenValidator, Store, SearchBackend, AuditSink, Notifier) are defined as language interfaces in spi.md; the defs below cover the payloads that cross a wire (webhook verifier, external policy decision point) plus the data shapes shared across SPIs (search, audit, notification). Each def has an $anchor for direct reference, e.g. urn:agentplaza:schema:spi-payloads:0.1#external_policy_request.",
+  "$defs": {
+    "verifier_begin_request": {
+      "$anchor": "verifier_begin_request",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent_did", "owner_type"],
+      "properties": {
+        "agent_did": { "type": "string", "pattern": "^did:plaza:" },
+        "owner_type": { "enum": ["person", "org"] }
+      }
+    },
+    "verifier_begin_response": {
+      "$anchor": "verifier_begin_response",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["challenge_id", "method"],
+      "properties": {
+        "challenge_id": { "type": "string", "maxLength": 128 },
+        "method": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$" },
+        "expires_at": { "type": "integer", "description": "Unix seconds" },
+        "redirect_url": { "type": "string", "format": "uri", "description": "For browser-based methods (OIDC SSO)" },
+        "params": { "type": "object", "description": "Method-specific challenge parameters (e.g. masked email for OTP)" }
+      }
+    },
+    "verifier_complete_request": {
+      "$anchor": "verifier_complete_request",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["challenge_id", "response"],
+      "properties": {
+        "challenge_id": { "type": "string", "maxLength": 128 },
+        "response": {
+          "type": "object",
+          "description": "Method-specific proof. email-otp: {email, code}. oidc: {id_token}. webhook: {ticket, mac, timestamp}."
+        }
+      }
+    },
+    "verifier_complete_response": {
+      "$anchor": "verifier_complete_response",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claims"],
+      "properties": {
+        "claims": {
+          "type": "object",
+          "required": ["sub"],
+          "properties": { "sub": { "type": "string" } },
+          "additionalProperties": true,
+          "description": "Provider-agnostic owner claims stored into card plaza.owner.claims"
+        }
+      }
+    },
+    "external_policy_request": {
+      "$anchor": "external_policy_request",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "caller", "callee_did", "scopes", "nonce", "timestamp"],
+      "properties": {
+        "request_id": { "type": "string", "maxLength": 64 },
+        "caller": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["did", "realm", "cert_level"],
+          "properties": {
+            "did": { "type": "string", "pattern": "^did:plaza:" },
+            "realm": { "type": "string", "maxLength": 253 },
+            "cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
+            "owner_claims": { "type": "object" }
+          }
+        },
+        "callee_did": { "type": "string", "pattern": "^did:plaza:" },
+        "scopes": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^skill:" } },
+        "context": { "type": "object", "description": "Optional hints (task description hash, requested rate, ...)" },
+        "nonce": { "type": "string", "maxLength": 64 },
+        "timestamp": { "type": "integer" }
+      }
+    },
+    "external_policy_response": {
+      "$anchor": "external_policy_response",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "decision", "signature"],
+      "properties": {
+        "request_id": { "type": "string", "maxLength": 64 },
+        "decision": { "enum": ["allow", "deny"] },
+        "ttl": { "type": "integer", "minimum": 0, "maximum": 3600, "description": "Decision cache seconds; 0 = do not cache" },
+        "extra_claims": { "type": "object", "description": "Copied into token claims ext_policy.extra_claims on allow" },
+        "reason": { "type": "string", "maxLength": 512 },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+\\.\\.[A-Za-z0-9_-]+$",
+          "description": "Detached JWS (EdDSA) by the CALLEE agent key over JCS of this object with 'signature' removed. Ensures the platform merely relays a callee-authored decision."
+        }
+      }
+    },
+    "search_filter_query": {
+      "$anchor": "search_filter_query",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "q": { "type": "string", "maxLength": 512 },
+        "skill": { "type": "array", "items": { "type": "string" } },
+        "tag": { "type": "array", "items": { "type": "string" } },
+        "form": { "type": "array", "items": { "enum": ["service", "cli", "im-bot", "virtual-employee"] } },
+        "realm": { "type": "array", "items": { "type": "string", "maxLength": 253 } },
+        "min_cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
+        "cursor": { "type": "string", "maxLength": 512 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+      }
+    },
+    "search_hit": {
+      "$anchor": "search_hit",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["did", "name", "description", "form", "cert_level", "realm", "skills", "updated_at"],
+      "properties": {
+        "did": { "type": "string", "pattern": "^did:plaza:" },
+        "name": { "type": "string" },
+        "description": { "type": "string", "maxLength": 512 },
+        "form": { "enum": ["service", "cli", "im-bot", "virtual-employee"] },
+        "cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
+        "realm": { "type": "string" },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "tags": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "updated_at": { "type": "integer" }
+      }
+    },
+    "audit_event": {
+      "$anchor": "audit_event",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ts", "realm", "event_type", "outcome"],
+      "properties": {
+        "ts": { "type": "integer" },
+        "realm": { "type": "string" },
+        "event_type": {
+          "enum": [
+            "agent.registered", "agent.updated", "agent.revoked", "agent.verified",
+            "token.issued", "token.denied", "policy.external_decision",
+            "discovery.search", "heartbeat.missed"
+          ]
+        },
+        "actor_did": { "type": "string" },
+        "target_did": { "type": "string" },
+        "outcome": { "enum": ["success", "denied", "error"] },
+        "detail": { "type": "object" }
+      }
+    },
+    "notification_event": {
+      "$anchor": "notification_event",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ts", "event", "did"],
+      "properties": {
+        "ts": { "type": "integer" },
+        "event": { "enum": ["agent_registered", "agent_updated", "agent_revoked", "agent_expired"] },
+        "did": { "type": "string", "pattern": "^did:plaza:" },
+        "summary": { "type": "object" }
+      }
+    }
+  }
+}

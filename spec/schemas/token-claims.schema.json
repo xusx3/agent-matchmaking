@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentplaza:schema:token-claims:0.1",
+  "title": "Agent Plaza access token claims (plaza/0.1)",
+  "description": "JWT claims for tokens issued by a Plaza realm. typ=access tokens authorize agent-to-agent calls (aud = callee DID). typ=viewer tokens authorize discovery API access (aud = realm URI, scope = 'plaza:discover'). Signed with EdDSA by the realm; verifiers use the realm JWKS at GET /v1/.well-known/jwks.json.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["iss", "sub", "aud", "iat", "exp", "jti", "scope", "typ"],
+  "properties": {
+    "iss": { "type": "string", "format": "uri", "description": "Realm URI: https://{realm_id}" },
+    "sub": { "type": "string", "pattern": "^did:plaza:", "description": "Caller agent DID" },
+    "aud": {
+      "type": "string",
+      "pattern": "^(did:plaza:|https://)",
+      "description": "Callee agent DID (access token) or realm URI (viewer token)"
+    },
+    "iat": { "type": "integer" },
+    "exp": { "type": "integer" },
+    "jti": { "type": "string", "maxLength": 64 },
+    "typ": { "enum": ["access", "viewer"] },
+    "scope": {
+      "type": "string",
+      "description": "Space-separated. Grammar: 'skill:{skill_id}' (access) or 'plaza:discover' (viewer)."
+    },
+    "cert_level": { "enum": ["L0", "L1", "L2", "L3"], "description": "Caller cert level at issuance time" },
+    "owner_claims": {
+      "type": "object",
+      "description": "Subset of caller owner claims, filtered by the realm's ClaimsMapper SPI. May carry enterprise attributes (dept, employee_id, ...)."
+    },
+    "ext_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "signed_by"],
+      "description": "Present when the callee uses an external policy evaluator; carries the callee-signed decision so the platform is not a mandatory trust point.",
+      "properties": {
+        "decision": { "const": "allow" },
+        "ttl": { "type": "integer", "minimum": 0 },
+        "signed_by": { "type": "string", "pattern": "^did:plaza:" },
+        "extra_claims": { "type": "object" }
+      }
+    },
+    "delegation": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "On-behalf-of chain, outermost actor first.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actor", "actor_type"],
+        "properties": {
+          "actor": { "type": "string", "maxLength": 256 },
+          "actor_type": { "enum": ["person", "org", "agent"] },
+          "on_behalf_of": { "type": "string", "maxLength": 256 }
+        }
+      }
+    }
+  }
+}

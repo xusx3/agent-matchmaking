@@ -1,0 +1,32 @@
+{
+  "cases": [
+    {
+      "canonical": "{\"C\":3,\"a\":2,\"b\":1}",
+      "input": "{\"b\": 1, \"a\": 2, \"C\": 3}",
+      "name": "key-sorting"
+    },
+    {
+      "canonical": "{\"m\":[3,1],\"o\":{\"a\":{\"b\":3,\"y\":2},\"z\":1}}",
+      "input": "{\"o\": {\"z\": 1, \"a\": {\"y\": 2, \"b\": 3}}, \"m\": [3, 1]}",
+      "name": "nested-objects-sorted-recursively"
+    },
+    {
+      "canonical": "{\"w\":-7,\"x\":1,\"y\":3.25,\"z\":0}",
+      "input": "{\"x\": 1.0, \"y\": 3.25, \"z\": 0, \"w\": -7}",
+      "name": "numbers-integers-and-decimals"
+    },
+    {
+      "canonical": "{\"s\":\"héllo \\\"q\\\"\\n\\u0001\"}",
+      "input": "{\"s\": \"h\\u00e9llo \\\"q\\\"\\n\\u0001\"}",
+      "name": "unicode-literal-and-escapes"
+    },
+    {
+      "canonical": "{\"a\":[],\"b\":{},\"c\":[1,[2,{\"d\":null,\"e\":true}]]}",
+      "input": "{\"a\": [], \"b\": {}, \"c\": [1, [2, {\"e\": true, \"d\": null}]]}",
+      "name": "empties-and-nesting"
+    }
+  ],
+  "generated_by": "tools/gen_conformance_vectors.py",
+  "reference": "RFC 8785 (JCS); see protocol.md §3",
+  "spec_version": "plaza/0.1"
+}

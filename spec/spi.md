@@ -1,0 +1,145 @@
+# Agent Plaza SPI Definitions — v0.1
+
+Every external dependency point of `plaza-server` is an SPI. The core MUST NOT import any
+concrete implementation; wiring happens via configuration (`type:` selects a built-in or a
+third-party entry point). Each SPI lists: signature (language-neutral), built-in reference
+implementations, and conformance requirements.
+
+Wire payload shapes: `schemas/spi-payloads.schema.json` (reference by `$anchor`).
+
+## Overview
+
+| SPI | Responsibility | Built-ins (Phase 1) |
+|-----|----------------|---------------------|
+| IdentityVerifier | Prove who owns an agent (L0→L1) | `email-otp`, `oidc`, `webhook` |
+| PolicyEvaluator | Decide external intake policies | `http-webhook`, `opa` *(M2)* |
+| ClaimsMapper | Filter/enrich token `owner_claims` | `passthrough`, `allowlist` |
+| TokenValidator | Callee-side token check mode | `jwks-local`, `introspection` |
+| Store | Persistence | `postgres`, `sqlite` *(dev)* |
+| SearchBackend | Discovery index & query | `postgres-fts` |
+| AuditSink | Audit trail delivery | `jsonl`, `http` |
+| Notifier | Subscription/webhook fan-out | `noop`, `http-webhook` |
+
+---
+
+## 1. IdentityVerifier
+
+```
+name: str                                     # referenced by config & verification-challenge.method
+
+begin(req: verifier_begin_request) -> verifier_begin_response
+complete(req: verifier_complete_request) -> verifier_complete_response | VerifierError(code)
+```
+
+Requirements:
+- `complete` MUST be idempotent for the same `challenge_id` within its expiry.
+- Claims returned MUST include `sub`; verifiers SHOULD emit stable, non-reassignable `sub` values.
+- OIDC built-in: validates `iss` against config allowlist, `aud` == configured client_id, `nonce` == challenge_id, signature via IdP JWKS. Passes through IdP claims (`groups`, `email`, custom) unmodified — policies match on them directly.
+- Webhook built-in: HMAC-SHA256 shared secret; request/response per `verifier_*` anchors; server enforces `timestamp` skew ≤ 300 s.
+
+## 2. PolicyEvaluator
+
+```
+decide(req: external_policy_request) -> external_policy_response | PolicyError(code)
+```
+
+- Invoked only for callee cards with `intake.mode == "external"`.
+- MUST verify `external_policy_response.signature` (callee key, `typ: plaza-policy+jws`) before honoring the decision.
+- MUST honor `timeout_ms` and apply `on_unreachable` (`deny` | evaluate `fallback_rules` with the §7.1 local algorithm).
+- `http-webhook` built-in: POST JSON, expects JSON; retries 0 times (decision latency budget).
+- `opa` built-in (M2): loads rego bundle, evaluates in-process, wraps result in a locally-generated response signed on behalf of the callee **only when the callee's key is hosted by the enterprise OPA side** — otherwise the enterprise MUST use `http-webhook` pointing at its own signer. (Design note: the signature requirement keeps decisions callee-authored.)
+
+## 3. ClaimsMapper
+
+```
+map(caller_owner_claims: obj, callee_did: str, scope: [str]) -> claims_subset: obj
+```
+
+- Runs at token issuance; output lands in token claim `owner_claims`.
+- `passthrough`: copies configured keys (default `sub`, `groups`).
+- `allowlist`: per-callee or global key allowlist; drops everything else.
+- Enterprise examples: map OIDC `groups` → `dept`; inject `employee_id` from a directory lookup.
+- MUST NOT be able to alter `sub`/`did`/`cert_level` (core-owned claims).
+
+## 4. TokenValidator (callee-side, shipped in SDKs)
+
+```
+validate(token: str, own_did: str, required_scope: str) -> Claims | TokenError
+```
+
+- `jwks-local` (default): fetch realm JWKS, cache ≤ 1 h, verify EdDSA + all checks of protocol.md §6.3.
+- `introspection`: POST token to realm `POST /v1/oauth/introspect` (RFC 7662 shape) for enterprises requiring instant revocation. *(Server endpoint is Phase 1 optional; SDK interface is v0.)*
+
+## 5. Store
+
+```
+put_card(did, card, attestation) / get_card(did) -> (card, attestation) | None
+list_revocations(since) -> [Revocation] / revoke(did, reason)
+put_challenge(...) / take_challenge(id) -> Challenge | None      # single-use
+jti_seen(jti, window_s) -> bool / jti_mark(jti, ttl_s)
+rate_bucket(key, rate) -> bool                                    # token bucket
+```
+
+- `postgres` built-in (Phase 1 target); `sqlite` for dev/tests. Both MUST pass the Store conformance suite (integration tests in `server/tests/spi/`).
+
+## 6. SearchBackend
+
+```
+index(entry: IndexedCard) / remove(did)
+search(query: search_filter_query, viewer: ViewerContext) -> { items: [search_hit], next_cursor }
+```
+
+- `IndexedCard` = the visibility-filterable projection of a card (did, realm, name, description, form, cert_level, skills[{id,name,tags}], visibility, owner_claims, updated_at).
+- **The visibility filter of protocol.md §5.3 is implemented by the core, above this SPI.** Backends receive a `ViewerContext` only to pre-filter cheaply (e.g. index-level realm scoping); they MUST NOT be the sole enforcement point.
+- `postgres-fts` built-in: tsvector over name+description+skills, exact filters, keyset cursor.
+- Third parties MAY implement embedding/vector search or bridge an enterprise service catalog (import connector = batch `index()` from CMDB data).
+
+## 7. AuditSink
+
+```
+emit(event: audit_event)
+```
+
+- `jsonl` (stdout/file) and `http` (SIEM ingest, HMAC-signed, retry with backoff) built-ins.
+- MUST be non-blocking to the request path (bounded queue; drop-oldest with a self-audit `outcome: error` event on overflow).
+
+## 8. Notifier
+
+```
+subscribe(filter) -> subscription_id / unsubscribe(id)
+emit(event: notification_event)   # fan-out to webhooks/SSE subscribers
+```
+
+- `noop` default; `http-webhook` with HMAC signing (same secret mechanics as verifier webhook). Phase 1 exposes subscription via SSE `GET /v1/events` (optional endpoint).
+
+---
+
+## Configuration binding (normative shape)
+
+```yaml
+realm_id: plaza.acme-corp.internal
+identity_verifier:
+  type: oidc                    # or: email-otp | webhook | <entry-point name>
+  config: { issuer: ..., client_id: ..., allowed_groups: [...] }
+policy:
+  type: http-webhook            # default evaluator for external-mode cards
+claims_mapper:
+  type: allowlist
+  config: { keys: [sub, groups, dept] }
+token:
+  validator: jwks-local
+store:
+  type: postgres
+  config: { dsn_env: PLAZA_DB_DSN }
+search:
+  type: postgres-fts
+audit:
+  sink: { type: jsonl, config: { path: stdout } }
+notifier:
+  type: noop
+listing:
+  require_verified_for_listing: false
+```
+
+Third-party implementations register via entry point group `agentplaza.spi.<interface>` (Python)
+or equivalent plugin mechanism in other language ports; `type:` then references the plugin name.

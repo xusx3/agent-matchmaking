@@ -1,0 +1,223 @@
+{
+  "spec_version": "plaza/0.1",
+  "semantics_ref": "protocol.md#7-intake-policy-evaluation-normative",
+  "description": "Reference decision cases for local intake policies. Caller context fields: did, realm, cert_level, owner_claims, same_realm. Request scopes are skill ids ('skill:' prefix stripped). expected.decision is the effective decision; expected.matched_rule is the 0-based index of the deciding rule or null when the policy default applied; expected.conditions echoes limits/require_human_approval from the matched allow rule.",
+  "cases": [
+    {
+      "name": "default-deny-no-rules",
+      "policy": { "mode": "local", "default": "deny", "rules": [] },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": true }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "default-allow-no-rules",
+      "policy": { "mode": "local", "default": "allow", "rules": [] },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L0", "owner_claims": { "sub": "alice" }, "same_realm": true }
+      },
+      "expected": { "decision": "allow", "matched_rule": null }
+    },
+    {
+      "name": "min-cert-level-not-met",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "min_cert_level": "L1" }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L0", "owner_claims": { "sub": "alice" }, "same_realm": true }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "min-cert-level-met-higher",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "min_cert_level": "L1" }, "skills": ["*"], "limits": { "rate": "100/h" } } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L2", "owner_claims": { "sub": "alice" }, "same_realm": true }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0, "conditions": { "rate": "100/h", "require_human_approval": false } }
+    },
+    {
+      "name": "did-whitelist-hit",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "dids": ["did:plaza:plaza.dev:00000000000000000001"] }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["summarize"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L0", "owner_claims": { "sub": "alice" }, "same_realm": true }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0 }
+    },
+    {
+      "name": "did-whitelist-miss",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "dids": ["did:plaza:plaza.dev:00000000000000000002"] }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["summarize"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": true }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "same-realm-required-caller-same",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "same_realm": true }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:acme.internal:00000000000000000009", "realm": "acme.internal", "cert_level": "L1", "owner_claims": { "sub": "bob" }, "same_realm": true }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0 }
+    },
+    {
+      "name": "same-realm-required-caller-other",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "same_realm": true }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "owner-claims-groups-intersect",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "owner_claims": { "groups": ["partner-a"] } }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice", "groups": ["partner-b", "partner-a"] }, "same_realm": false }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0 }
+    },
+    {
+      "name": "owner-claims-groups-disjoint",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "owner_claims": { "groups": ["partner-a"] } }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice", "groups": ["internal"] }, "same_realm": false }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "owner-claims-scalar-vs-caller-array",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "owner_claims": { "dept": "nlp" } }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice", "dept": ["nlp", "research"] }, "same_realm": false }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0 }
+    },
+    {
+      "name": "first-match-wins-deny-before-allow",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [
+          { "effect": "deny", "caller": { "realms": ["plaza.dev"] } },
+          { "effect": "allow", "skills": ["*"] }
+        ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L3", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "deny", "matched_rule": 0 }
+    },
+    {
+      "name": "first-match-wins-deny-does-not-block-other-callers",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [
+          { "effect": "deny", "caller": { "realms": ["plaza.dev"] } },
+          { "effect": "allow", "skills": ["*"] }
+        ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:other.dev:00000000000000000003", "realm": "other.dev", "cert_level": "L1", "owner_claims": { "sub": "carol" }, "same_realm": false }
+      },
+      "expected": { "decision": "allow", "matched_rule": 1 }
+    },
+    {
+      "name": "skills-not-fully-covered-no-match",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "min_cert_level": "L1" }, "skills": ["translate"] } ]
+      },
+      "request": {
+        "scopes": ["translate", "summarize"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "wildcard-skills-with-human-approval",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "min_cert_level": "L2" }, "skills": ["*"], "limits": { "rate": "10/m", "task_ttl": "5m" }, "require_human_approval": true } ]
+      },
+      "request": {
+        "scopes": ["translate", "summarize"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L2", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0, "conditions": { "rate": "10/m", "task_ttl": "5m", "require_human_approval": true } }
+    },
+    {
+      "name": "caller-match-and-combination",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "min_cert_level": "L1", "owner_claims": { "sub": "alice" }, "realms": ["plaza.dev", "other.dev"] }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:other.dev:00000000000000000003", "realm": "other.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "allow", "matched_rule": 0 }
+    },
+    {
+      "name": "caller-match-and-combination-one-field-fails",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "min_cert_level": "L1", "owner_claims": { "sub": "alice" }, "realms": ["plaza.dev"] }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:other.dev:00000000000000000003", "realm": "other.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    },
+    {
+      "name": "owner-claims-key-absent-on-caller",
+      "policy": {
+        "mode": "local", "default": "deny",
+        "rules": [ { "effect": "allow", "caller": { "owner_claims": { "dept": "nlp" } }, "skills": ["*"] } ]
+      },
+      "request": {
+        "scopes": ["translate"],
+        "caller": { "did": "did:plaza:plaza.dev:00000000000000000001", "realm": "plaza.dev", "cert_level": "L1", "owner_claims": { "sub": "alice" }, "same_realm": false }
+      },
+      "expected": { "decision": "deny", "matched_rule": null }
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentplaza:schema:intake-policy:0.1",
+  "title": "Agent Plaza Intake Policy (plaza/0.1)",
+  "description": "Declares who may obtain tokens to call this agent, for which skills, under which conditions. 'local' policies are evaluated by the Plaza server; 'external' policies delegate the decision to a callee-controlled endpoint (e.g. enterprise IAM / OPA). Evaluation semantics are normative in protocol.md §7.",
+  "oneOf": [
+    { "$ref": "#/$defs/local_policy" },
+    { "$ref": "#/$defs/external_policy" }
+  ],
+  "$defs": {
+    "local_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "default", "rules"],
+      "properties": {
+        "mode": { "const": "local" },
+        "default": { "enum": ["deny", "allow"] },
+        "rules": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/rule" } }
+      }
+    },
+    "external_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "policy_endpoint", "on_unreachable"],
+      "properties": {
+        "mode": { "const": "external" },
+        "policy_endpoint": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 10000, "default": 2000 },
+        "on_unreachable": { "enum": ["deny", "fallback_rules"] },
+        "fallback_rules": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/rule" } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "on_unreachable": { "const": "fallback_rules" } }, "required": ["on_unreachable"] },
+          "then": { "required": ["fallback_rules"] }
+        }
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effect"],
+      "properties": {
+        "effect": { "enum": ["allow", "deny"] },
+        "caller": { "$ref": "#/$defs/caller_match" },
+        "skills": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": { "type": "string", "pattern": "^(\\*|[a-z0-9][a-z0-9_-]{0,63})$" }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rate": { "type": "string", "pattern": "^\\d+/(s|m|h|d)$" },
+            "task_ttl": { "type": "string", "pattern": "^\\d+[smhd]$" }
+          }
+        },
+        "require_human_approval": { "type": "boolean", "default": false }
+      }
+    },
+    "caller_match": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "All present fields are ANDed; array fields are ORed within the field. An absent 'caller' object matches any caller. owner_claims uses subset matching per protocol.md §7.2.",
+      "properties": {
+        "dids": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "type": "string", "pattern": "^did:plaza:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+:[0-9a-f]{20}$" }
+        },
+        "realms": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 253 } },
+        "min_cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
+        "same_realm": { "type": "boolean" },
+        "owner_claims": { "type": "object" }
+      }
+    }
+  }
+}

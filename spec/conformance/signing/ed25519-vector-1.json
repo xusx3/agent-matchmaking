@@ -1,0 +1,154 @@
+{
+  "card": {
+    "capabilities": {
+      "pushNotifications": false,
+      "streaming": true
+    },
+    "description": "Deterministic conformance card for plaza/0.1 signing vectors.",
+    "name": "conformance-translate",
+    "plaza": {
+      "cert_level": "L1",
+      "did": "did:plaza:conformance.agentplaza.dev:a9228d36e57a327b5ab7",
+      "endpoint_mode": "direct",
+      "form": "service",
+      "intake": {
+        "default": "deny",
+        "mode": "local",
+        "rules": [
+          {
+            "caller": {
+              "min_cert_level": "L1"
+            },
+            "effect": "allow",
+            "limits": {
+              "rate": "100/h"
+            },
+            "skills": [
+              "translate"
+            ]
+          },
+          {
+            "caller": {
+              "same_realm": true
+            },
+            "effect": "allow",
+            "skills": [
+              "*"
+            ]
+          }
+        ]
+      },
+      "mcp": {
+        "clients_of": [],
+        "servers_exposed": [
+          {
+            "name": "translate",
+            "tools": [
+              "translate_text"
+            ]
+          }
+        ]
+      },
+      "owner": {
+        "claims": {
+          "groups": [
+            "conformance"
+          ],
+          "sub": "conformance-org"
+        },
+        "display": "Agent Plaza Conformance",
+        "type": "org",
+        "verified_by": {
+          "method": "email-otp",
+          "realm": "conformance.agentplaza.dev"
+        }
+      },
+      "public_key": {
+        "crv": "Ed25519",
+        "kty": "OKP",
+        "x": "ywmdtOYeF6xvDlYnrlxYhBgWtN7BO3B9JVRwUjo6RQE"
+      },
+      "ttl_seconds": 604800,
+      "visibility": {
+        "mode": "public"
+      }
+    },
+    "securitySchemes": {
+      "plaza_jwt": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    },
+    "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDpwbGF6YTpjb25mb3JtYW5jZS5hZ2VudHBsYXphLmRldjphOTIyOGQzNmU1N2EzMjdiNWFiNyIsInR5cCI6InBsYXphLWNhcmQrandzIn0..NbyRLN8bB8BzKEIel80Wb8_jJSNx4wLHgKyAk4_145AfVrl9_L8Y8f1lBiMMKTBWbvnR6zRX68VsiFjLWopPCg",
+    "skills": [
+      {
+        "description": "Translates text between languages.",
+        "examples": [
+          "Translate 'hello' to French"
+        ],
+        "id": "translate",
+        "inputModes": [
+          "text/plain"
+        ],
+        "name": "Translate text",
+        "outputModes": [
+          "application/json"
+        ],
+        "tags": [
+          "nlp",
+          "translate"
+        ]
+      },
+      {
+        "description": "Produces a short summary of the input.",
+        "id": "summarize",
+        "inputModes": [
+          "text/plain"
+        ],
+        "name": "Summarize text",
+        "outputModes": [
+          "text/plain"
+        ],
+        "tags": [
+          "nlp"
+        ]
+      }
+    ],
+    "spec_version": "plaza/0.1",
+    "url": "https://conformance.agentplaza.dev/a2a",
+    "version": "1.0.0"
+  },
+  "did": {
+    "derivation": "did:plaza:{realm}:{lowercase_hex(sha256(raw_ed25519_pubkey))[0:20]}",
+    "keyhash": "a9228d36e57a327b5ab7",
+    "value": "did:plaza:conformance.agentplaza.dev:a9228d36e57a327b5ab7"
+  },
+  "generated_by": "tools/gen_conformance_vectors.py",
+  "key": {
+    "derivation": "seed = SHA-256('agent-plaza-conformance-vector-1'); Ed25519 private key from seed bytes",
+    "private_key_seed_hex": "1614ccebb3c118aa44ef64c3a0d1c605ab861f3908bff68f15ef1ec8bc5cc125",
+    "public_key_jwk": {
+      "crv": "Ed25519",
+      "kty": "OKP",
+      "x": "ywmdtOYeF6xvDlYnrlxYhBgWtN7BO3B9JVRwUjo6RQE"
+    },
+    "public_key_raw_hex": "cb099db4e61e17ac6f0e5627ae5c58841816b4dec13b707d255470523a3a4501",
+    "public_key_sha256_hex": "a9228d36e57a327b5ab7bcca904a505e7ffb2df2291512be5e5d2872636b6e1a",
+    "seed_hex": "1614ccebb3c118aa44ef64c3a0d1c605ab861f3908bff68f15ef1ec8bc5cc125"
+  },
+  "realm": "conformance.agentplaza.dev",
+  "signing": {
+    "jws_header_b64url": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDpwbGF6YTpjb25mb3JtYW5jZS5hZ2VudHBsYXphLmRldjphOTIyOGQzNmU1N2EzMjdiNWFiNyIsInR5cCI6InBsYXphLWNhcmQrandzIn0",
+    "jws_header_json": {
+      "alg": "EdDSA",
+      "kid": "did:plaza:conformance.agentplaza.dev:a9228d36e57a327b5ab7",
+      "typ": "plaza-card+jws"
+    },
+    "signature_b64url": "NbyRLN8bB8BzKEIel80Wb8_jJSNx4wLHgKyAk4_145AfVrl9_L8Y8f1lBiMMKTBWbvnR6zRX68VsiFjLWopPCg",
+    "signing_input_jcs": "{\"capabilities\":{\"pushNotifications\":false,\"streaming\":true},\"description\":\"Deterministic conformance card for plaza/0.1 signing vectors.\",\"name\":\"conformance-translate\",\"plaza\":{\"cert_level\":\"L1\",\"did\":\"did:plaza:conformance.agentplaza.dev:a9228d36e57a327b5ab7\",\"endpoint_mode\":\"direct\",\"form\":\"service\",\"intake\":{\"default\":\"deny\",\"mode\":\"local\",\"rules\":[{\"caller\":{\"min_cert_level\":\"L1\"},\"effect\":\"allow\",\"limits\":{\"rate\":\"100/h\"},\"skills\":[\"translate\"]},{\"caller\":{\"same_realm\":true},\"effect\":\"allow\",\"skills\":[\"*\"]}]},\"mcp\":{\"clients_of\":[],\"servers_exposed\":[{\"name\":\"translate\",\"tools\":[\"translate_text\"]}]},\"owner\":{\"claims\":{\"groups\":[\"conformance\"],\"sub\":\"conformance-org\"},\"display\":\"Agent Plaza Conformance\",\"type\":\"org\",\"verified_by\":{\"method\":\"email-otp\",\"realm\":\"conformance.agentplaza.dev\"}},\"public_key\":{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"ywmdtOYeF6xvDlYnrlxYhBgWtN7BO3B9JVRwUjo6RQE\"},\"ttl_seconds\":604800,\"visibility\":{\"mode\":\"public\"}},\"securitySchemes\":{\"plaza_jwt\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"skills\":[{\"description\":\"Translates text between languages.\",\"examples\":[\"Translate 'hello' to French\"],\"id\":\"translate\",\"inputModes\":[\"text/plain\"],\"name\":\"Translate text\",\"outputModes\":[\"application/json\"],\"tags\":[\"nlp\",\"translate\"]},{\"description\":\"Produces a short summary of the input.\",\"id\":\"summarize\",\"inputModes\":[\"text/plain\"],\"name\":\"Summarize text\",\"outputModes\":[\"text/plain\"],\"tags\":[\"nlp\"]}],\"spec_version\":\"plaza/0.1\",\"url\":\"https://conformance.agentplaza.dev/a2a\",\"version\":\"1.0.0\"}",
+    "signing_input_rule": "JCS (RFC 8785) canonicalization of the card JSON with the 'signature' member removed",
+    "signing_input_sha256_hex": "dd8d3f062100264f386f144be60577d5e5ab9bc9dfa40f108840d6fd00e8be21",
+    "signing_string_rule": "b64url(header_json) + '.' + b64url(signing_input); Ed25519 sign; compact form = b64url(header) + '..' + b64url(signature)"
+  },
+  "spec_version": "plaza/0.1"
+}

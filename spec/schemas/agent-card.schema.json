@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentplaza:schema:agent-card:0.1",
+  "title": "Agent Plaza Agent Card (plaza/0.1)",
+  "description": "Superset of the A2A Agent Card with Plaza identity, ownership, visibility, intake and MCP extension fields. The 'signature' member is a detached JWS (EdDSA) over the JCS (RFC 8785) canonicalization of this document with the 'signature' member removed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["spec_version", "name", "description", "url", "version", "skills", "plaza", "signature"],
+  "properties": {
+    "spec_version": { "const": "plaza/0.1" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$" },
+    "iconUrl": { "type": "string", "format": "uri" },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "organization": { "type": "string", "maxLength": 256 },
+        "url": { "type": "string", "format": "uri" }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "streaming": { "type": "boolean", "default": false },
+        "pushNotifications": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": true
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/skill" }
+    },
+    "securitySchemes": { "type": "object", "additionalProperties": true },
+    "plaza": { "$ref": "#/$defs/plaza" },
+    "signature": {
+      "type": "string",
+      "description": "Detached JWS compact serialization: b64url(header) '..' b64url(signature). The payload segment is empty; verifiers reconstruct it per protocol.md §3.",
+      "pattern": "^[A-Za-z0-9_-]+\\.\\.[A-Za-z0-9_-]+$"
+    }
+  },
+  "$defs": {
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "description"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+        "name": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 2048 },
+        "tags": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$" }
+        },
+        "examples": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 1024 } },
+        "inputModes": { "type": "array", "items": { "type": "string", "maxLength": 128 } },
+        "outputModes": { "type": "array", "items": { "type": "string", "maxLength": 128 } }
+      }
+    },
+    "jwk_ed25519": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kty", "crv", "x"],
+      "properties": {
+        "kty": { "const": "OKP" },
+        "crv": { "const": "Ed25519" },
+        "x": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
+      }
+    },
+    "plaza": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["did", "public_key", "form", "endpoint_mode", "owner", "cert_level", "visibility", "intake", "ttl_seconds"],
+      "properties": {
+        "did": { "$ref": "#/$defs/did" },
+        "public_key": { "$ref": "#/$defs/jwk_ed25519" },
+        "form": { "enum": ["service", "cli", "im-bot", "virtual-employee"] },
+        "endpoint_mode": { "enum": ["direct", "relay"] },
+        "owner": { "$ref": "#/$defs/owner" },
+        "cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
+        "visibility": { "$ref": "#/$defs/visibility" },
+        "intake": { "$ref": "urn:agentplaza:schema:intake-policy:0.1" },
+        "mcp": { "$ref": "#/$defs/mcp" },
+        "ttl_seconds": { "type": "integer", "minimum": 3600, "maximum": 2592000 }
+      }
+    },
+    "did": {
+      "type": "string",
+      "pattern": "^did:plaza:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+:[0-9a-f]{20}$"
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "display", "claims", "verified_by"],
+      "properties": {
+        "type": { "enum": ["person", "org"] },
+        "display": { "type": "string", "maxLength": 256 },
+        "claims": {
+          "type": "object",
+          "description": "Provider-agnostic claims produced by an IdentityVerifier (email-otp, OIDC SSO, webhook, ...). 'sub' is mandatory; everything else is verifier-defined and may be matched by intake policies.",
+          "required": ["sub"],
+          "properties": {
+            "sub": { "type": "string", "maxLength": 256 },
+            "iss": { "type": "string", "maxLength": 512 },
+            "email": { "type": "string", "format": "email" },
+            "groups": { "type": "array", "maxItems": 128, "items": { "type": "string", "maxLength": 256 } }
+          },
+          "additionalProperties": true
+        },
+        "verified_by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["realm", "method"],
+          "properties": {
+            "realm": { "type": "string", "maxLength": 253 },
+            "method": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$" }
+          }
+        }
+      }
+    },
+    "visibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["public", "authenticated", "allowlist", "org"] },
+        "allow": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dids": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/did" } },
+            "realms": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 253 } },
+            "owner_claims": { "type": "object" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "allowlist" } }, "required": ["mode"] },
+          "then": { "required": ["allow"] }
+        }
+      ]
+    },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "servers_exposed": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "maxLength": 128 },
+              "tools": { "type": "array", "maxItems": 256, "items": { "type": "string", "maxLength": 128 } }
+            }
+          }
+        },
+        "clients_of": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": { "name": { "type": "string", "maxLength": 128 } }
+          }
+        }
+      }
+    }
+  }
+}
