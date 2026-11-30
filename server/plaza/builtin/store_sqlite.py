@@ -1,0 +1,130 @@
+import json
+import sqlite3
+import threading
+import time
+
+from ..spi.store import AgentRecord, Revocation, Store
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS agents (
+    did TEXT PRIMARY KEY,
+    card TEXT NOT NULL,
+    attestation TEXT NOT NULL,
+    card_hash TEXT NOT NULL,
+    registered_at INTEGER NOT NULL,
+    last_heartbeat INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    revoked_at INTEGER,
+    revoke_reason TEXT
+);
+CREATE TABLE IF NOT EXISTS jtis (
+    jti TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jtis_exp ON jtis(expires_at);
+"""
+
+_RATE_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+class SqliteStore(Store):
+    """Built-in dev/test Store. Rate buckets are per-process in-memory (documented limitation)."""
+
+    def __init__(self, path: str = ":memory:"):
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        self._buckets: dict[str, tuple[float, float]] = {}
+        with self._lock:
+            self._conn.executescript(_SCHEMA)
+            self._conn.commit()
+
+    def put_card(self, record: AgentRecord) -> None:
+        with self._lock:
+            self._conn.execute(
+                """INSERT INTO agents (did, card, attestation, card_hash, registered_at, last_heartbeat)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(did) DO UPDATE SET
+                     card = excluded.card, attestation = excluded.attestation,
+                     card_hash = excluded.card_hash, last_heartbeat = excluded.last_heartbeat""",
+                (
+                    record.did,
+                    json.dumps(record.card),
+                    json.dumps(record.attestation),
+                    record.card_hash,
+                    record.registered_at,
+                    record.last_heartbeat,
+                ),
+            )
+            self._conn.commit()
+
+    def get_card(self, did: str) -> AgentRecord | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM agents WHERE did = ?", (did,)).fetchone()
+        if row is None:
+            return None
+        return AgentRecord(
+            did=row["did"],
+            card=json.loads(row["card"]),
+            attestation=json.loads(row["attestation"]),
+            card_hash=row["card_hash"],
+            registered_at=row["registered_at"],
+            last_heartbeat=row["last_heartbeat"],
+            revoked=bool(row["revoked"]),
+            revoked_at=row["revoked_at"],
+            revoke_reason=row["revoke_reason"],
+        )
+
+    def heartbeat(self, did: str, ts: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE agents SET last_heartbeat = ? WHERE did = ? AND revoked = 0", (ts, did)
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def revoke(self, did: str, reason: str | None, now: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE agents SET revoked = 1, revoked_at = ?, revoke_reason = ? WHERE did = ? AND revoked = 0",
+                (now, reason, did),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def list_revocations(self, since: int) -> list[Revocation]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT did, revoked_at, revoke_reason FROM agents WHERE revoked = 1 AND revoked_at >= ? ORDER BY revoked_at",
+                (since,),
+            ).fetchall()
+        return [Revocation(r["did"], r["revoked_at"], r["revoke_reason"]) for r in rows]
+
+    def jti_seen(self, jti: str, now: int) -> bool:
+        with self._lock:
+            self._conn.execute("DELETE FROM jtis WHERE expires_at < ?", (now,))
+            row = self._conn.execute("SELECT 1 FROM jtis WHERE jti = ?", (jti,)).fetchone()
+            self._conn.commit()
+            return row is not None
+
+    def jti_mark(self, jti: str, now: int, ttl_seconds: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO jtis (jti, expires_at) VALUES (?, ?)",
+                (jti, now + ttl_seconds),
+            )
+            self._conn.commit()
+
+    def rate_bucket(self, key: str, rate: str) -> bool:
+        count, unit = rate.split("/")
+        capacity = int(count)
+        refill_per_sec = capacity / _RATE_UNITS[unit]
+        now = time.monotonic()
+        with self._lock:
+            tokens, last = self._buckets.get(key, (float(capacity), now))
+            tokens = min(capacity, tokens + (now - last) * refill_per_sec)
+            if tokens >= 1:
+                self._buckets[key] = (tokens - 1, now)
+                return True
+            self._buckets[key] = (tokens, now)
+            return False
