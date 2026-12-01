@@ -1,7 +1,8 @@
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -10,7 +11,11 @@ from ..config import ServerConfig
 from ..core.card import SchemaRegistry
 from ..core.errors import PlazaError
 from ..core.signing import generate_key, jwk_pub, key_from_seed, public_raw
+from ..spi.claims_mapper import ClaimsMapper
+from ..spi.mail import MailSender
+from ..spi.policy_evaluator import PolicyEvaluator
 from ..spi.store import Store
+from ..spi.verifier import IdentityVerifier
 
 log = logging.getLogger("plaza")
 
@@ -23,13 +28,42 @@ class PlazaContext:
     realm_kid: str
     realm_jwk: dict
     schemas: SchemaRegistry
+    verifiers: dict[str, IdentityVerifier] = field(default_factory=dict)
+    evaluator: PolicyEvaluator | None = None
+    mapper: ClaimsMapper | None = None
 
     @property
     def realm_pk_raw(self) -> bytes:
         return public_raw(self.realm_sk)
 
 
-def _build_context(config: ServerConfig, store: Store | None) -> PlazaContext:
+def _build_verifiers(config: ServerConfig, mail_sender: MailSender | None, jwks_fetchers: dict) -> dict[str, IdentityVerifier]:
+    from ..builtin.mail_senders import ConsoleMailSender
+    from ..builtin.verifier_email_otp import EmailOtpVerifier
+    from ..builtin.verifier_oidc import OidcVerifier
+
+    out: dict[str, IdentityVerifier] = {}
+    for name, spec in config.verifiers.items():
+        vtype, vconf = spec.get("type"), dict(spec.get("config", {}))
+        if vtype == "email-otp":
+            verifier = EmailOtpVerifier(sender=mail_sender or ConsoleMailSender(), **vconf)
+        elif vtype == "oidc":
+            fetcher = jwks_fetchers.get(name)
+            verifier = OidcVerifier(jwks_fetcher=fetcher, **vconf)
+        else:
+            raise ValueError(f"unknown verifier type '{vtype}' for '{name}' (M2 built-ins: email-otp, oidc)")
+        verifier.name = name
+        out[name] = verifier
+    return out
+
+
+def _build_context(
+    config: ServerConfig,
+    store: Store | None,
+    mail_sender: MailSender | None,
+    jwks_fetchers: dict,
+    http_transport: httpx.BaseTransport | None,
+) -> PlazaContext:
     if config.realm_key_seed is not None:
         realm_sk = key_from_seed(config.realm_key_seed)
     else:
@@ -44,12 +78,16 @@ def _build_context(config: ServerConfig, store: Store | None) -> PlazaContext:
     if store is None:
         if config.store_type != "sqlite":
             raise ValueError(
-                f"store type '{config.store_type}' has no built-in implementation in M1 "
-                "(postgres store lands in M2 with docker-compose testability)"
+                f"store type '{config.store_type}' has no built-in implementation yet "
+                "(postgres store lands with docker-compose testability)"
             )
         from ..builtin.store_sqlite import SqliteStore
 
         store = SqliteStore(config.store_path)
+
+    from ..builtin.claims_mappers import KeyFilterMapper
+    from ..builtin.policy_webhook import HttpWebhookEvaluator
+
     return PlazaContext(
         config=config,
         store=store,
@@ -57,12 +95,22 @@ def _build_context(config: ServerConfig, store: Store | None) -> PlazaContext:
         realm_kid=realm_kid,
         realm_jwk=jwk_pub(pk_raw),
         schemas=SchemaRegistry(config.schemas_dir),
+        verifiers=_build_verifiers(config, mail_sender, jwks_fetchers),
+        evaluator=HttpWebhookEvaluator(transport=http_transport),
+        mapper=KeyFilterMapper(config.claims_keys),
     )
 
 
-def create_app(config: ServerConfig | None = None, store: Store | None = None) -> FastAPI:
+def create_app(
+    config: ServerConfig | None = None,
+    store: Store | None = None,
+    mail_sender: MailSender | None = None,
+    jwks_fetchers: dict | None = None,
+    http_transport: httpx.BaseTransport | None = None,
+) -> FastAPI:
+    """App factory. All SPI collaborators are injectable for tests/embedding."""
     config = config or ServerConfig.from_env()
-    ctx = _build_context(config, store)
+    ctx = _build_context(config, store, mail_sender, jwks_fetchers or {}, http_transport)
 
     app = FastAPI(title="Agent Plaza", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.plaza = ctx
@@ -75,9 +123,13 @@ def create_app(config: ServerConfig | None = None, store: Store | None = None) -
             media_type="application/problem+json",
         )
 
-    from .routes import router
+    from .routes import router as agents_router
+    from .routes_token import router as token_router
+    from .routes_verification import router as verification_router
 
-    app.include_router(router)
+    app.include_router(agents_router)
+    app.include_router(verification_router)
+    app.include_router(token_router)
     return app
 
 

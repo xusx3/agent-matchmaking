@@ -15,13 +15,19 @@ CREATE TABLE IF NOT EXISTS agents (
     last_heartbeat INTEGER NOT NULL,
     revoked INTEGER NOT NULL DEFAULT 0,
     revoked_at INTEGER,
-    revoke_reason TEXT
+    revoke_reason TEXT,
+    owner_key TEXT
 );
 CREATE TABLE IF NOT EXISTS jtis (
     jti TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jtis_exp ON jtis(expires_at);
+CREATE TABLE IF NOT EXISTS challenges (
+    challenge_id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 """
 
 _RATE_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -42,11 +48,12 @@ class SqliteStore(Store):
     def put_card(self, record: AgentRecord) -> None:
         with self._lock:
             self._conn.execute(
-                """INSERT INTO agents (did, card, attestation, card_hash, registered_at, last_heartbeat)
-                   VALUES (?, ?, ?, ?, ?, ?)
+                """INSERT INTO agents (did, card, attestation, card_hash, registered_at, last_heartbeat, owner_key)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(did) DO UPDATE SET
                      card = excluded.card, attestation = excluded.attestation,
-                     card_hash = excluded.card_hash, last_heartbeat = excluded.last_heartbeat""",
+                     card_hash = excluded.card_hash, last_heartbeat = excluded.last_heartbeat,
+                     owner_key = excluded.owner_key""",
                 (
                     record.did,
                     json.dumps(record.card),
@@ -54,6 +61,7 @@ class SqliteStore(Store):
                     record.card_hash,
                     record.registered_at,
                     record.last_heartbeat,
+                    record.owner_key,
                 ),
             )
             self._conn.commit()
@@ -73,6 +81,7 @@ class SqliteStore(Store):
             revoked=bool(row["revoked"]),
             revoked_at=row["revoked_at"],
             revoke_reason=row["revoke_reason"],
+            owner_key=row["owner_key"],
         )
 
     def heartbeat(self, did: str, ts: int) -> bool:
@@ -128,3 +137,36 @@ class SqliteStore(Store):
                 return True
             self._buckets[key] = (tokens, now)
             return False
+
+    def put_challenge(self, challenge: dict) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO challenges (challenge_id, data, expires_at) VALUES (?, ?, ?)",
+                (challenge["challenge_id"], json.dumps(challenge), challenge["expires_at"]),
+            )
+            self._conn.commit()
+
+    def take_challenge(self, challenge_id: str, now: int) -> dict | None:
+        """Single-use retrieval. Returns the challenge even if expired (verifier raises
+        challenge_expired); lazily purges other expired rows."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT data FROM challenges WHERE challenge_id = ?", (challenge_id,)
+            ).fetchone()
+            self._conn.execute("DELETE FROM challenges WHERE challenge_id = ?", (challenge_id,))
+            self._conn.execute(
+                "DELETE FROM challenges WHERE expires_at < ? AND challenge_id != ?", (now, challenge_id)
+            )
+            self._conn.commit()
+        if row is None:
+            return None
+        return json.loads(row["data"])
+
+    def update_verification(self, did: str, attestation: dict, owner_key: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE agents SET attestation = ?, owner_key = ? WHERE did = ? AND revoked = 0",
+                (json.dumps(attestation), owner_key, did),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1

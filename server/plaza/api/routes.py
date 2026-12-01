@@ -14,6 +14,7 @@ from ..core.signing import (
     detached_jws_verify,
     jwk_to_raw,
 )
+from ..core.visibility import ViewerCtx, viewer_admits
 from ..spi.store import AgentRecord
 from .app import PlazaContext, ctx_of
 
@@ -28,6 +29,29 @@ def _ctx(request: Request) -> PlazaContext:
 
 def _now() -> int:
     return int(time.time())
+
+
+def _bearer_viewer(ctx: PlazaContext, request: Request, did: str) -> tuple[ViewerCtx | None, bool]:
+    """Parse Authorization: Bearer into (viewer, is_owner_of_did). Invalid tokens raise."""
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Bearer "):
+        return None, False
+    token = header[len("Bearer "):]
+    _, claims = jwt_decode_unverified(token)
+    typ = claims.get("typ")
+    if typ not in ("viewer", "access", "owner"):
+        raise PlazaError("invalid_client", f"unknown token typ: {typ}")
+    aud = did if typ == "access" else ctx.config.realm_uri
+    claims = jwt_verify(
+        token, ctx.realm_pk_raw, aud=aud, error_code="invalid_client",
+        require_iss_sub=False, max_lifetime=None,
+    )
+    if typ == "owner":
+        return None, claims.get("did") == did
+    return ViewerCtx(
+        kind="agent", did=claims.get("sub"), realm=parse_did(claims["sub"])[0],
+        owner_claims=claims.get("owner_claims", {}),
+    ), False
 
 
 @router.post("/v1/agents")
@@ -53,12 +77,23 @@ async def register_agent(request: Request):
                 "If-Match must carry the sha256-hex (JCS of stored card) for updates",
             )
 
-    attestation_payload = {
-        "cert_level": "L0",
-        "did": did,
-        "owner": card["plaza"]["owner"],
-        "registered_at": existing.registered_at if existing else now,
-    }
+    # Preserve verification state across re-submissions when the owner is unchanged
+    # (protocol.md §4.2: agents SHOULD re-submit an updated card after verification).
+    prior = existing.attestation["attestation"] if existing else None
+    same_owner = bool(
+        prior
+        and prior["owner"]["claims"].get("sub") == card["plaza"]["owner"]["claims"].get("sub")
+    )
+    keep_verified = bool(prior and prior["cert_level"] != "L0" and same_owner)
+    if keep_verified:
+        attestation_payload = dict(prior)
+    else:
+        attestation_payload = {
+            "cert_level": "L0",
+            "did": did,
+            "owner": card["plaza"]["owner"],
+            "registered_at": existing.registered_at if existing else now,
+        }
     attestation = {
         "attestation": attestation_payload,
         "signature": detached_jws_sign(
@@ -72,6 +107,7 @@ async def register_agent(request: Request):
         card_hash=card_hash(card),
         registered_at=attestation_payload["registered_at"],
         last_heartbeat=now,
+        owner_key=existing.owner_key if keep_verified else None,
     )
     ctx.store.put_card(record)
 
@@ -79,8 +115,11 @@ async def register_agent(request: Request):
         status_code=201 if created else 200,
         content={
             "did": did,
-            "cert_level": "L0",
-            "owner_verification": {"required": True, "methods": ctx.config.verifier_methods},
+            "cert_level": attestation_payload["cert_level"],
+            "owner_verification": {
+                "required": attestation_payload["cert_level"] == "L0",
+                "methods": sorted(ctx.verifiers),
+            },
         },
     )
 
@@ -93,10 +132,18 @@ async def get_agent(did: str, request: Request):
     except ValueError as e:
         raise PlazaError("agent_not_found", str(e)) from e
     record = ctx.store.get_card(did)
-    # M1: only public cards are served; non-public modes return 404 to prevent
-    # enumeration (viewer tokens land with M2/M3 — protocol.md §5.3).
-    if record is None or record.card["plaza"]["visibility"]["mode"] != "public":
+    if record is None:
         raise PlazaError("agent_not_found", did)
+
+    viewer, is_owner = _bearer_viewer(ctx, request, did)
+    target_claims = record.attestation["attestation"]["owner"].get("claims") or record.card["plaza"]["owner"]["claims"]
+    admitted = is_owner or viewer_admits(
+        record.card["plaza"]["visibility"], target_claims, viewer, ctx.config.org_claim_key
+    )
+    # Invisible agents answer 404 (never 403) to prevent enumeration — protocol.md §5.3.
+    if not admitted:
+        raise PlazaError("agent_not_found", did)
+
     return {
         "card": record.card,
         "attestation": record.attestation,
@@ -109,27 +156,45 @@ async def get_agent(did: str, request: Request):
 @router.delete("/v1/agents/{did}")
 async def revoke_agent(did: str, request: Request):
     ctx = _ctx(request)
-    assertion = request.headers.get("x-client-assertion")
-    if not assertion:
-        raise PlazaError("invalid_assertion", "X-Client-Assertion header required (protocol.md §6.1)")
-
-    _, unverified = jwt_decode_unverified(assertion)
-    if unverified.get("sub") != did or unverified.get("iss") != did:
-        raise PlazaError("invalid_assertion", "assertion iss/sub must equal the target did")
-
     record = ctx.store.get_card(did)
     if record is None:
         raise PlazaError("agent_not_found", did)
     if record.revoked:
         raise PlazaError("agent_revoked", did)
 
-    pk_raw = jwk_to_raw(record.card["plaza"]["public_key"])
-    claims = jwt_verify(assertion, pk_raw, aud=ctx.config.realm_uri)
-
+    assertion = request.headers.get("x-client-assertion")
+    authorization = request.headers.get("authorization", "")
     now = _now()
-    if ctx.store.jti_seen(claims["jti"], now):
-        raise PlazaError("invalid_assertion", "assertion jti replayed")
-    ctx.store.jti_mark(claims["jti"], now, ttl_seconds=300)
+
+    if assertion:
+        # Path 1: agent key holder (client assertion, protocol.md §6.1)
+        _, unverified = jwt_decode_unverified(assertion)
+        if unverified.get("sub") != did or unverified.get("iss") != did:
+            raise PlazaError("invalid_assertion", "assertion iss/sub must equal the target did")
+        pk_raw = jwk_to_raw(record.card["plaza"]["public_key"])
+        claims = jwt_verify(assertion, pk_raw, aud=ctx.config.realm_uri)
+        if ctx.store.jti_seen(claims["jti"], now):
+            raise PlazaError("invalid_assertion", "assertion jti replayed (single-use realm-wide)")
+        ctx.store.jti_mark(claims["jti"], now, ttl_seconds=300)
+    elif authorization.startswith("Bearer "):
+        # Path 2: verified owner without the agent key (owner token, protocol.md §9.1)
+        token = authorization[len("Bearer "):]
+        _, unverified = jwt_decode_unverified(token)
+        if unverified.get("typ") != "owner":
+            raise PlazaError("invalid_assertion", "bearer token must be an owner token")
+        claims = jwt_verify(
+            token, ctx.realm_pk_raw, aud=ctx.config.realm_uri,
+            error_code="invalid_assertion", require_iss_sub=False, max_lifetime=None,
+        )
+        if claims.get("did") != did:
+            raise PlazaError("invalid_assertion", "owner token is scoped to another agent")
+        if not record.owner_key or claims.get("sub") != record.owner_key:
+            raise PlazaError("invalid_assertion", "owner token does not match this agent's verified owner")
+    else:
+        raise PlazaError(
+            "invalid_assertion",
+            "X-Client-Assertion (agent key) or Authorization: Bearer <owner token> required",
+        )
 
     ctx.store.revoke(did, reason=None, now=now)
     return {"did": did, "revoked_at": now}

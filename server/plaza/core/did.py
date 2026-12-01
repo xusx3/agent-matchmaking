@@ -22,3 +22,8 @@ def parse_did(did: str) -> tuple[str, str]:
 
 def realm_uri(realm_id: str) -> str:
     return f"https://{realm_id}"
+
+
+def derive_owner_key(realm_id: str, method: str, owner_sub: str) -> str:
+    """Stable owner identity within a realm (protocol.md §9.1)."""
+    return hashlib.sha256(f"{realm_id}|{method}|{owner_sub}".encode("utf-8")).hexdigest()[:32]

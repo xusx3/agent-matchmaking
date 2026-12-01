@@ -14,6 +14,7 @@ class AgentRecord:
     revoked: bool = False
     revoked_at: int | None = None
     revoke_reason: str | None = None
+    owner_key: str | None = None  # set after owner verification (protocol.md §9.1)
 
     def is_expired(self, now: int) -> bool:
         ttl = int(self.card.get("plaza", {}).get("ttl_seconds", 604800))
@@ -53,3 +54,15 @@ class Store(ABC):
     @abstractmethod
     def rate_bucket(self, key: str, rate: str) -> bool:
         """Token bucket for rate strings like '100/h'. True if a token was consumed."""
+
+    @abstractmethod
+    def put_challenge(self, challenge: dict) -> None:
+        """Persist an IdentityVerifier challenge (dataclasses.asdict of spi.verifier.Challenge)."""
+
+    @abstractmethod
+    def take_challenge(self, challenge_id: str, now: int) -> dict | None:
+        """Single-use retrieval; removes the row. Returns None if unknown or expired."""
+
+    @abstractmethod
+    def update_verification(self, did: str, attestation: dict, owner_key: str) -> bool:
+        """Promote to L1: replace attestation envelope and record the owner key."""

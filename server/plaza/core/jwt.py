@@ -47,8 +47,14 @@ def jwt_verify(
     aud: str,
     error_code: str = "invalid_assertion",
     now: int | None = None,
+    require_iss_sub: bool = True,
+    max_lifetime: int = MAX_ASSERTION_LIFETIME,
 ) -> dict:
-    """Verify signature and standard claims (iss==sub, aud, exp, iat, jti). Returns claims."""
+    """Verify signature and standard claims. Returns claims.
+
+    require_iss_sub: enforce iss==sub (self-signed client assertions). Realm-issued
+    tokens (viewer/access/owner) set this False and pass max_lifetime accordingly.
+    """
     parts = token.split(".")
     if len(parts) != 3:
         raise PlazaError(error_code, "JWT must have 3 segments")
@@ -71,15 +77,15 @@ def jwt_verify(
         claims = json.loads(b64url_decode(payload_b64))
     except (ValueError, json.JSONDecodeError) as e:
         raise PlazaError(error_code, f"bad JWT payload: {e}") from e
-    if claims.get("iss") != claims.get("sub"):
+    if require_iss_sub and claims.get("iss") != claims.get("sub"):
         raise PlazaError(error_code, "iss must equal sub (self-signed assertion)")
     if claims.get("aud") != aud:
         raise PlazaError(error_code, f"aud mismatch: expected {aud}")
     iat, exp = claims.get("iat"), claims.get("exp")
     if not isinstance(iat, int) or not isinstance(exp, int):
         raise PlazaError(error_code, "iat/exp required (unix seconds)")
-    if exp - iat > MAX_ASSERTION_LIFETIME:
-        raise PlazaError(error_code, "assertion lifetime exceeds 300s")
+    if max_lifetime is not None and exp - iat > max_lifetime:
+        raise PlazaError(error_code, f"token lifetime exceeds {max_lifetime}s")
     if now > exp + CLOCK_SKEW:
         raise PlazaError(error_code, "assertion expired")
     if now < iat - CLOCK_SKEW:
