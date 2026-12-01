@@ -1,0 +1,38 @@
+# Enterprise realm example — an internally deployed Agent Plaza realm that
+# authenticates agent owners through the company IdP (Keycloak in this example).
+#
+# ${VAR} / ${VAR:-default} placeholders are resolved from the environment at load time.
+
+realm_id: ${PLAZA_REALM_ID:-plaza.acme.example}
+
+# 32-byte hex Ed25519 seed for the realm signing key. Generate once and keep it
+# in your secret manager; losing it invalidates all issued tokens/attestations.
+#   python -c "import secrets; print(secrets.token_hex(32))"
+realm_key_seed: ${PLAZA_REALM_KEY_SEED_HEX}
+
+store_type: sqlite
+store_path: ${PLAZA_STORE_PATH:-/var/lib/plaza/realm.sqlite3}
+
+# Owner identity verification methods offered at POST /v1/agents/{did}/verification-challenge.
+verifiers:
+  corporate-sso:
+    type: oidc
+    config:
+      issuer: ${SSO_ISSUER:-https://sso.acme.example/realms/agents}
+      client_id: ${SSO_CLIENT_ID:-plaza-realm}
+      # Keycloak-style endpoints are derived from the issuer; override for other IdPs.
+      jwks_url: ${SSO_JWKS_URL:-https://sso.acme.example/realms/agents/protocol/openid-connect/certs}
+      claims_keys: [sub, groups, email, department]
+
+  email-otp:
+    type: email-otp
+    config: {}
+
+mail_sender_type: console   # swap in an SMTP-backed MailSender SPI implementation in production
+
+claims_keys: [sub, groups, email, department]
+org_claim_key: groups        # visibility mode "org" matches on this claim
+require_verified_for_listing: true   # unverified (L0) agents stay out of discovery
+
+owner_token_ttl_seconds: 2592000    # 30d
+access_token_ttl_seconds: 900       # 15m

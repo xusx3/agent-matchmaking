@@ -1,8 +1,28 @@
 import os
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from .core.did import realm_uri
+
+_ENV_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+
+
+def _expand_env(value):
+    """Recursively replace ${VAR} / ${VAR:-default} in strings."""
+    if isinstance(value, str):
+        def sub(m):
+            if m.group(1) in os.environ:
+                return os.environ[m.group(1)]
+            if m.group(2) is not None:
+                return m.group(2)
+            raise ValueError(f"environment variable '{m.group(1)}' is required by config but not set")
+        return _ENV_RE.sub(sub, value)
+    if isinstance(value, dict):
+        return {k: _expand_env(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_expand_env(v) for v in value]
+    return value
 
 
 @dataclass
@@ -44,3 +64,25 @@ class ServerConfig:
             verifiers=verifiers,
             require_verified_for_listing=os.environ.get("PLAZA_REQUIRE_VERIFIED", "") == "1",
         )
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> "ServerConfig":
+        """Load config from YAML; strings support ${VAR} / ${VAR:-default} interpolation."""
+        import yaml
+
+        raw = _expand_env(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path}: expected a YAML mapping at top level")
+        known = {f.name for f in fields(cls)}
+        unknown = set(raw) - known
+        if unknown:
+            raise ValueError(f"{path}: unknown config keys: {sorted(unknown)}")
+        kwargs = dict(raw)
+        if "realm_key_seed" in kwargs:
+            seed = kwargs["realm_key_seed"]
+            kwargs["realm_key_seed"] = bytes.fromhex(seed) if isinstance(seed, str) else seed
+        if "schemas_dir" in kwargs and kwargs["schemas_dir"] is not None:
+            kwargs["schemas_dir"] = Path(kwargs["schemas_dir"])
+        if "claims_keys" in kwargs:
+            kwargs["claims_keys"] = tuple(kwargs["claims_keys"])
+        return cls(**kwargs)
