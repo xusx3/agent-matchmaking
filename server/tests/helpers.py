@@ -1,4 +1,6 @@
 """Shared test helpers."""
+import os
+
 from plaza import SPEC_VERSION
 from plaza.core.did import derive_did, realm_uri
 from plaza.core.jwt import make_client_assertion
@@ -75,3 +77,38 @@ def realm_config(**kw):
     from plaza.config import ServerConfig
 
     return ServerConfig(realm_id=REALM, realm_key_seed=bytes(range(32)), **kw)
+
+
+def mysql_params() -> dict:
+    return {
+        "host": os.environ.get("PLAZA_TEST_MYSQL_HOST", "127.0.0.1"),
+        "port": int(os.environ.get("PLAZA_TEST_MYSQL_PORT", "3306")),
+        "user": os.environ.get("PLAZA_TEST_MYSQL_USER", "root"),
+        "password": os.environ.get("PLAZA_TEST_MYSQL_PASSWORD", "123456"),
+        "database": os.environ.get("PLAZA_TEST_MYSQL_DATABASE", "plaza"),
+    }
+
+
+def mysql_reachable() -> bool:
+    try:
+        import pymysql
+
+        conn = pymysql.connect(**mysql_params(), connect_timeout=2)
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+
+def truncate_mysql() -> None:
+    """Reset the test database (plaza is a dedicated test schema)."""
+    import pymysql
+
+    conn = pymysql.connect(**mysql_params(), autocommit=True)
+    with conn.cursor() as cur:
+        cur.execute("SHOW TABLES")
+        existing = {r[0] for r in cur.fetchall()}
+        for table in ("agents", "jtis", "challenges", "rate_buckets", "search_index", "search_skill"):
+            if table in existing:
+                cur.execute(f"TRUNCATE TABLE {table}")
+    conn.close()

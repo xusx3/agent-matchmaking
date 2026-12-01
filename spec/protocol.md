@@ -268,7 +268,7 @@ All non-OAuth error responses use RFC 9457 `application/problem+json`:
   "instance": "/v1/oauth/token" }
 ```
 
-Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_mismatch`, `card_conflict`, `agent_not_found`, `agent_expired`, `agent_revoked`, `challenge_not_found`, `challenge_expired`, `verification_failed`, `policy_denied`, `invalid_scope`, `relay_not_supported`, `rate_limited`, `unsupported_realm`.
+Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_mismatch`, `card_conflict`, `agent_not_found`, `agent_expired`, `agent_revoked`, `challenge_not_found`, `challenge_expired`, `verification_failed`, `policy_denied`, `invalid_scope`, `relay_not_supported`, `rate_limited`, `unsupported_realm`, `invalid_assertion`, `invalid_client`, `invalid_query`.
 
 ## 10. Versioning & compatibility
 

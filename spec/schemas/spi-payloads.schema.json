@@ -154,7 +154,7 @@
           "enum": [
             "agent.registered", "agent.updated", "agent.revoked", "agent.verified",
             "token.issued", "token.denied", "policy.external_decision",
-            "discovery.search", "heartbeat.missed"
+            "discovery.search", "heartbeat.missed", "audit.overflow"
           ]
         },
         "actor_did": { "type": "string" },

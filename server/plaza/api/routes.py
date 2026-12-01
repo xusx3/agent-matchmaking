@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 
 from ..core.card import card_hash, validate_card_fully
 from ..core.did import parse_did
+from ..core.discovery import indexed_from_record
 from ..core.errors import PlazaError
 from ..core.jwt import jwt_decode_unverified, jwt_verify
 from ..core.signing import (
@@ -110,6 +111,13 @@ async def register_agent(request: Request):
         owner_key=existing.owner_key if keep_verified else None,
     )
     ctx.store.put_card(record)
+    ctx.search.index(indexed_from_record(record))
+    ctx.audit.emit({
+        "ts": now, "realm": ctx.config.realm_id,
+        "event_type": "agent.registered" if created else "agent.updated",
+        "outcome": "success", "target_did": did,
+        "detail": {"cert_level": attestation_payload["cert_level"]},
+    })
 
     return JSONResponse(
         status_code=201 if created else 200,
@@ -197,6 +205,12 @@ async def revoke_agent(did: str, request: Request):
         )
 
     ctx.store.revoke(did, reason=None, now=now)
+    ctx.search.remove(did)
+    ctx.audit.emit({
+        "ts": now, "realm": ctx.config.realm_id, "event_type": "agent.revoked",
+        "outcome": "success", "target_did": did,
+        "detail": {"via": "assertion" if assertion else "owner_token"},
+    })
     return {"did": did, "revoked_at": now}
 
 
@@ -219,6 +233,8 @@ async def heartbeat(did: str, request: Request):
     pk_raw = jwk_to_raw(record.card["plaza"]["public_key"])
     detached_jws_verify(signature, {"did": did, "ts": ts}, pk_raw, HEARTBEAT_JWS_TYP, kid=did)
     ctx.store.heartbeat(did, ts)
+    record.last_heartbeat = ts
+    ctx.search.index(indexed_from_record(record))
     return JSONResponse(status_code=204, content=None)
 
 

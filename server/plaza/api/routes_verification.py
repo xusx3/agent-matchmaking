@@ -5,6 +5,7 @@ from dataclasses import asdict
 from fastapi import APIRouter, Request
 
 from ..core.did import derive_owner_key
+from ..core.discovery import indexed_from_record
 from ..core.errors import PlazaError
 from ..core.jwt import jwt_sign
 from ..core.signing import ATTESTATION_JWS_TYP, detached_jws_sign
@@ -93,6 +94,13 @@ async def complete_verification(did: str, request: Request):
         "signature": detached_jws_sign(att_payload, ctx.realm_sk, ctx.realm_kid, ATTESTATION_JWS_TYP),
     }
     ctx.store.update_verification(did, envelope, owner_key)
+    record.attestation = envelope
+    record.owner_key = owner_key
+    ctx.search.index(indexed_from_record(record))
+    ctx.audit.emit({
+        "ts": now, "realm": ctx.config.realm_id, "event_type": "agent.verified",
+        "outcome": "success", "target_did": did, "detail": {"method": ch["method"]},
+    })
 
     owner_token = jwt_sign(
         {

@@ -29,7 +29,11 @@ def _now() -> int:
     return int(time.time())
 
 
-def _oauth_error(status: int, error: str, description: str = "", plaza_code: str | None = None):
+def _oauth_error(ctx, status: int, error: str, description: str = "", plaza_code: str | None = None):
+    ctx.audit.emit({
+        "ts": _now(), "realm": ctx.config.realm_id, "event_type": "token.denied",
+        "outcome": "denied", "detail": {"error": error, "description": description, "plaza_code": plaza_code},
+    })
     body = {"error": error}
     if description:
         body["error_description"] = description
@@ -44,15 +48,15 @@ async def token_endpoint(request: Request):
     form = await request.form()
     grant = form.get("grant_type")
     if grant != TOKEN_EXCHANGE_GRANT:
-        return _oauth_error(400, "unsupported_grant_type", "only token-exchange is supported")
+        return _oauth_error(ctx, 400, "unsupported_grant_type", "only token-exchange is supported")
     if form.get("subject_token_type") not in (None, JWT_TOKEN_TYPE):
-        return _oauth_error(400, "invalid_request", "subject_token_type must be jwt")
+        return _oauth_error(ctx, 400, "invalid_request", "subject_token_type must be jwt")
 
     subject_token = form.get("subject_token")
     resource = form.get("resource")
     scopes = (form.get("scope") or "").split()
     if not subject_token or not resource:
-        return _oauth_error(400, "invalid_request", "subject_token and resource are required")
+        return _oauth_error(ctx, 400, "invalid_request", "subject_token and resource are required")
 
     now = _now()
     try:
@@ -60,20 +64,20 @@ async def token_endpoint(request: Request):
         caller_did = unverified.get("sub")
         record = ctx.store.get_card(caller_did) if isinstance(caller_did, str) else None
         if record is None:
-            return _oauth_error(401, "invalid_client", "subject not registered in this realm")
+            return _oauth_error(ctx, 401, "invalid_client", "subject not registered in this realm")
         if record.revoked:
-            return _oauth_error(401, "invalid_client", "", plaza_code="agent_revoked")
+            return _oauth_error(ctx, 401, "invalid_client", "", plaza_code="agent_revoked")
         pk = jwk_to_raw(record.card["plaza"]["public_key"])
         claims = jwt_verify(
             str(subject_token), pk, aud=ctx.config.realm_uri, error_code="invalid_client"
         )
         if ctx.store.jti_seen(claims["jti"], now):
-            return _oauth_error(401, "invalid_client", "assertion jti replayed (single-use realm-wide)")
+            return _oauth_error(ctx, 401, "invalid_client", "assertion jti replayed (single-use realm-wide)")
         ctx.store.jti_mark(claims["jti"], now, 300)
         if record.is_expired(now):
-            return _oauth_error(401, "invalid_client", "", plaza_code="agent_expired")
+            return _oauth_error(ctx, 401, "invalid_client", "", plaza_code="agent_expired")
     except PlazaError as e:
-        return _oauth_error(e.status if e.status in (400, 401) else 401, "invalid_client", e.detail)
+        return _oauth_error(ctx, e.status if e.status in (400, 401) else 401, "invalid_client", e.detail)
 
     att = record.attestation["attestation"]
     caller_cert = att["cert_level"]
@@ -82,7 +86,7 @@ async def token_endpoint(request: Request):
 
     if resource == ctx.config.realm_uri:
         if scopes != [DISCOVER_SCOPE]:
-            return _oauth_error(400, "invalid_scope", "viewer tokens require scope=plaza:discover exactly")
+            return _oauth_error(ctx, 400, "invalid_scope", "viewer tokens require scope=plaza:discover exactly")
         return _issue(ctx, {
             "typ": "viewer", "sub": caller_did, "aud": ctx.config.realm_uri,
             "scope": DISCOVER_SCOPE, "cert_level": caller_cert,
@@ -91,15 +95,15 @@ async def token_endpoint(request: Request):
     try:
         parse_did(str(resource))
     except ValueError:
-        return _oauth_error(400, "invalid_request", "resource must be a plaza DID or the realm URI")
+        return _oauth_error(ctx, 400, "invalid_request", "resource must be a plaza DID or the realm URI")
     callee_did = str(resource)
     callee = ctx.store.get_card(callee_did)
     if callee is None:
-        return _oauth_error(403, "access_denied", "", plaza_code="agent_not_found")
+        return _oauth_error(ctx, 403, "access_denied", "", plaza_code="agent_not_found")
     if callee.revoked:
-        return _oauth_error(403, "access_denied", "", plaza_code="agent_revoked")
+        return _oauth_error(ctx, 403, "access_denied", "", plaza_code="agent_revoked")
     if callee.is_expired(now):
-        return _oauth_error(403, "access_denied", "", plaza_code="agent_expired")
+        return _oauth_error(ctx, 403, "access_denied", "", plaza_code="agent_expired")
 
     cc = callee.card
     if cc["plaza"]["endpoint_mode"] == "relay":
@@ -108,20 +112,20 @@ async def token_endpoint(request: Request):
     skill_ids = []
     for s in scopes:
         if not s.startswith("skill:"):
-            return _oauth_error(400, "invalid_scope", f"bad scope '{s}'")
+            return _oauth_error(ctx, 400, "invalid_scope", f"bad scope '{s}'")
         skill_ids.append(s.split(":", 1)[1])
     if not skill_ids:
-        return _oauth_error(400, "invalid_scope", "at least one skill: scope is required")
+        return _oauth_error(ctx, 400, "invalid_scope", "at least one skill: scope is required")
     known = {s["id"] for s in cc["skills"]}
     unknown = [s for s in skill_ids if s not in known]
     if unknown:
-        return _oauth_error(400, "invalid_scope", f"callee has no skills: {unknown}")
+        return _oauth_error(ctx, 400, "invalid_scope", f"callee has no skills: {unknown}")
 
     # visibility (§5.3)
     viewer = ViewerCtx(kind="agent", did=caller_did, realm=caller_realm, owner_claims=caller_claims)
     target_owner_claims = callee.attestation["attestation"]["owner"].get("claims") or cc["plaza"]["owner"]["claims"]
     if not viewer_admits(cc["plaza"]["visibility"], target_owner_claims, viewer, ctx.config.org_claim_key):
-        return _oauth_error(403, "access_denied", "callee visibility policy excludes caller", plaza_code="policy_denied")
+        return _oauth_error(ctx, 403, "access_denied", "callee visibility policy excludes caller", plaza_code="policy_denied")
 
     # intake policy (§7)
     intake = cc["plaza"].get("intake") or {"mode": "local", "default": "deny", "rules": []}
@@ -134,7 +138,7 @@ async def token_endpoint(request: Request):
         decision = evaluate(intake, caller_ctx, skill_ids)
         conditions = decision.conditions
         if decision.effect != "allow":
-            return _oauth_error(
+            return _oauth_error(ctx, 
                 403, "access_denied",
                 f"intake policy: {decision.effect} (matched_rule={decision.matched_rule}, default={intake.get('default')})",
                 plaza_code="policy_denied",
@@ -150,19 +154,25 @@ async def token_endpoint(request: Request):
             "timestamp": now,
         }
         resp = ctx.evaluator.decide(req, cc)
+        ctx.audit.emit({
+            "ts": now, "realm": ctx.config.realm_id, "event_type": "policy.external_decision",
+            "outcome": "success" if resp and resp.get("decision") == "allow" else "denied",
+            "actor_did": caller_did, "target_did": callee_did,
+            "detail": {"decision": resp.get("decision") if resp else "unreachable"},
+        })
         if resp is None:
             if intake.get("on_unreachable", "deny") == "deny":
-                return _oauth_error(403, "access_denied", "external policy endpoint unreachable", plaza_code="policy_denied")
+                return _oauth_error(ctx, 403, "access_denied", "external policy endpoint unreachable", plaza_code="policy_denied")
             decision = evaluate(
                 {"mode": "local", "default": "deny", "rules": intake.get("fallback_rules", [])},
                 caller_ctx, skill_ids,
             )
             conditions = decision.conditions
             if decision.effect != "allow":
-                return _oauth_error(403, "access_denied", f"fallback rules: {decision.effect}", plaza_code="policy_denied")
+                return _oauth_error(ctx, 403, "access_denied", f"fallback rules: {decision.effect}", plaza_code="policy_denied")
         else:
             if resp.get("decision") != "allow":
-                return _oauth_error(403, "access_denied", str(resp.get("reason", "")), plaza_code="policy_denied")
+                return _oauth_error(ctx, 403, "access_denied", str(resp.get("reason", "")), plaza_code="policy_denied")
             conditions = {}
             ext_policy = {"decision": "allow", "signed_by": callee_did}
             if isinstance(resp.get("ttl"), int):
@@ -171,7 +181,7 @@ async def token_endpoint(request: Request):
                 ext_policy["extra_claims"] = resp["extra_claims"]
 
     if conditions.get("require_human_approval"):
-        return _oauth_error(
+        return _oauth_error(ctx, 
             403, "access_denied",
             "callee requires human approval; approval workflow not implemented in M2",
             plaza_code="policy_denied",
@@ -205,6 +215,12 @@ def _issue(ctx: PlazaContext, claims: dict, now: int, validate: bool = False) ->
         if errors:
             raise RuntimeError(f"internal error: token claims violate spec schema: {errors[0].message}")
     token = jwt_sign(full, ctx.realm_sk, kid=ctx.realm_kid)
+    ctx.audit.emit({
+        "ts": now, "realm": ctx.config.realm_id, "event_type": "token.issued",
+        "outcome": "success", "actor_did": full["sub"],
+        **({"target_did": full["aud"]} if str(full["aud"]).startswith("did:plaza:") else {}),
+        "detail": {"typ": full["typ"], "scope": full["scope"]},
+    })
     return {
         "access_token": token,
         "token_type": "Bearer",

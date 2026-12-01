@@ -32,7 +32,12 @@ class ServerConfig:
     realm_key_seed: bytes | None = None
     store_type: str = "sqlite"
     store_path: str = ":memory:"
+    store_config: dict = field(default_factory=dict)  # mysql: host/port/user/password/database
     schemas_dir: Path | None = None  # default: <repo>/spec/schemas
+
+    search_type: str | None = None  # sqlite | mysql; None = follow store_type
+    audit_type: str = "none"  # none | jsonl | in-memory
+    audit_path: str | None = None  # jsonl file; None = stdout
 
     # IdentityVerifier wiring: name -> {"type": "email-otp"|"oidc", "config": {...}}
     # OidcVerifier config keys: issuer, client_id, authorization_endpoint?, redirect_uri?, jwks_url?
@@ -60,6 +65,10 @@ class ServerConfig:
             realm_key_seed=bytes.fromhex(seed_hex) if seed_hex else None,
             store_type=os.environ.get("PLAZA_STORE_TYPE", "sqlite"),
             store_path=os.environ.get("PLAZA_STORE_PATH", ":memory:"),
+            store_config=json.loads(os.environ.get("PLAZA_STORE_CONFIG", "{}")),
+            search_type=os.environ.get("PLAZA_SEARCH_TYPE") or None,
+            audit_type=os.environ.get("PLAZA_AUDIT_TYPE", "none"),
+            audit_path=os.environ.get("PLAZA_AUDIT_PATH") or None,
             schemas_dir=Path(os.environ["PLAZA_SCHEMAS_DIR"]) if os.environ.get("PLAZA_SCHEMAS_DIR") else None,
             verifiers=verifiers,
             require_verified_for_listing=os.environ.get("PLAZA_REQUIRE_VERIFIED", "") == "1",

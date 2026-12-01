@@ -17,6 +17,7 @@ ERROR_REGISTRY = {
     "unsupported_realm": (400, "Card belongs to another realm; federation not enabled"),
     "invalid_assertion": (401, "Client assertion missing, malformed, or signature invalid"),
     "invalid_client": (401, "Client authentication failed"),
+    "invalid_query": (400, "Discovery query parameters invalid"),
 }
 
 

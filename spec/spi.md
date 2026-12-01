@@ -15,8 +15,8 @@ Wire payload shapes: `schemas/spi-payloads.schema.json` (reference by `$anchor`)
 | PolicyEvaluator | Decide external intake policies | `http-webhook`, `opa` *(M2)* |
 | ClaimsMapper | Filter/enrich token `owner_claims` | `passthrough`, `allowlist` |
 | TokenValidator | Callee-side token check mode | `jwks-local`, `introspection` |
-| Store | Persistence | `postgres`, `sqlite` *(dev)* |
-| SearchBackend | Discovery index & query | `postgres-fts` |
+| Store | Persistence | `mysql`, `sqlite` *(dev)* |
+| SearchBackend | Discovery index & query | `mysql-fts`, `sqlite` *(dev)* |
 | AuditSink | Audit trail delivery | `jsonl`, `http` |
 | Notifier | Subscription/webhook fan-out | `noop`, `http-webhook` |
 
@@ -80,7 +80,7 @@ jti_seen(jti, window_s) -> bool / jti_mark(jti, ttl_s)
 rate_bucket(key, rate) -> bool                                    # token bucket
 ```
 
-- `postgres` built-in (Phase 1 target); `sqlite` for dev/tests. Both MUST pass the Store conformance suite (integration tests in `server/tests/spi/`).
+- `mysql` and `sqlite` built-ins; `postgres` planned. All MUST pass the Store conformance suite (integration tests in `server/tests/spi/`).
 
 ## 6. SearchBackend
 
@@ -91,7 +91,7 @@ search(query: search_filter_query, viewer: ViewerContext) -> { items: [search_hi
 
 - `IndexedCard` = the visibility-filterable projection of a card (did, realm, name, description, form, cert_level, skills[{id,name,tags}], visibility, owner_claims, updated_at).
 - **The visibility filter of protocol.md §5.3 is implemented by the core, above this SPI.** Backends receive a `ViewerContext` only to pre-filter cheaply (e.g. index-level realm scoping); they MUST NOT be the sole enforcement point.
-- `postgres-fts` built-in: tsvector over name+description+skills, exact filters, keyset cursor.
+- `mysql-fts` built-in: InnoDB FULLTEXT (ngram parser, CJK-friendly) over name+description+skills, exact filters, keyset cursor; `sqlite` built-in (substring matching) for zero-dependency dev/test parity. `postgres-fts` (tsvector) planned.
 - Third parties MAY implement embedding/vector search or bridge an enterprise service catalog (import connector = batch `index()` from CMDB data).
 
 ## 7. AuditSink
@@ -129,10 +129,10 @@ claims_mapper:
 token:
   validator: jwks-local
 store:
-  type: postgres
-  config: { dsn_env: PLAZA_DB_DSN }
+  type: mysql
+  config: { host: 127.0.0.1, user: plaza, password_env: PLAZA_DB_PASSWORD, database: plaza }
 search:
-  type: postgres-fts
+  type: mysql-fts
 audit:
   sink: { type: jsonl, config: { path: stdout } }
 notifier:

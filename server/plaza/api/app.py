@@ -14,6 +14,7 @@ from ..core.signing import generate_key, jwk_pub, key_from_seed, public_raw
 from ..spi.claims_mapper import ClaimsMapper
 from ..spi.mail import MailSender
 from ..spi.policy_evaluator import PolicyEvaluator
+from ..spi.search import SearchBackend
 from ..spi.store import Store
 from ..spi.verifier import IdentityVerifier
 
@@ -31,6 +32,8 @@ class PlazaContext:
     verifiers: dict[str, IdentityVerifier] = field(default_factory=dict)
     evaluator: PolicyEvaluator | None = None
     mapper: ClaimsMapper | None = None
+    search: SearchBackend | None = None
+    audit: object | None = None  # AuditSink; NullAuditSink when unconfigured
 
     @property
     def realm_pk_raw(self) -> bytes:
@@ -63,6 +66,8 @@ def _build_context(
     mail_sender: MailSender | None,
     jwks_fetchers: dict,
     http_transport: httpx.BaseTransport | None,
+    search: SearchBackend | None = None,
+    audit=None,
 ) -> PlazaContext:
     if config.realm_key_seed is not None:
         realm_sk = key_from_seed(config.realm_key_seed)
@@ -76,14 +81,42 @@ def _build_context(
     pk_raw = public_raw(realm_sk)
     realm_kid = "plaza-" + hashlib.sha256(pk_raw).hexdigest()[:16]
     if store is None:
-        if config.store_type != "sqlite":
-            raise ValueError(
-                f"store type '{config.store_type}' has no built-in implementation yet "
-                "(postgres store lands with docker-compose testability)"
-            )
-        from ..builtin.store_sqlite import SqliteStore
+        if config.store_type == "mysql":
+            from ..builtin.store_mysql import MysqlStore
 
-        store = SqliteStore(config.store_path)
+            store = MysqlStore(**config.store_config)
+        elif config.store_type == "sqlite":
+            from ..builtin.store_sqlite import SqliteStore
+
+            store = SqliteStore(config.store_path)
+        else:
+            raise ValueError(
+                f"store type '{config.store_type}' has no built-in implementation "
+                "(built-ins: sqlite, mysql; postgres planned)"
+            )
+
+    if search is None:
+        search_type = config.search_type or ("mysql" if config.store_type == "mysql" else "sqlite")
+        if search_type == "mysql":
+            from ..builtin.search_mysql import MysqlSearch
+
+            search = MysqlSearch(**config.store_config)
+        elif search_type == "sqlite":
+            from ..builtin.search_sqlite import SqliteSearch
+
+            search = SqliteSearch(config.store_path)
+        else:
+            raise ValueError(f"unknown search_type '{search_type}' (built-ins: sqlite, mysql)")
+
+    if audit is None:
+        from ..builtin.audit_sinks import InMemoryAuditSink, JsonlAuditSink, NullAuditSink
+
+        if config.audit_type == "jsonl":
+            audit = JsonlAuditSink(config.audit_path)
+        elif config.audit_type == "in-memory":
+            audit = InMemoryAuditSink()
+        else:
+            audit = NullAuditSink()
 
     from ..builtin.claims_mappers import KeyFilterMapper
     from ..builtin.policy_webhook import HttpWebhookEvaluator
@@ -98,6 +131,8 @@ def _build_context(
         verifiers=_build_verifiers(config, mail_sender, jwks_fetchers),
         evaluator=HttpWebhookEvaluator(transport=http_transport),
         mapper=KeyFilterMapper(config.claims_keys),
+        search=search,
+        audit=audit,
     )
 
 
@@ -107,10 +142,12 @@ def create_app(
     mail_sender: MailSender | None = None,
     jwks_fetchers: dict | None = None,
     http_transport: httpx.BaseTransport | None = None,
+    search: SearchBackend | None = None,
+    audit=None,
 ) -> FastAPI:
     """App factory. All SPI collaborators are injectable for tests/embedding."""
     config = config or ServerConfig.from_env()
-    ctx = _build_context(config, store, mail_sender, jwks_fetchers or {}, http_transport)
+    ctx = _build_context(config, store, mail_sender, jwks_fetchers or {}, http_transport, search, audit)
 
     app = FastAPI(title="Agent Plaza", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.plaza = ctx
@@ -124,10 +161,12 @@ def create_app(
         )
 
     from .routes import router as agents_router
+    from .routes_discovery import router as discovery_router
     from .routes_token import router as token_router
     from .routes_verification import router as verification_router
 
     app.include_router(agents_router)
+    app.include_router(discovery_router)
     app.include_router(verification_router)
     app.include_router(token_router)
     return app
