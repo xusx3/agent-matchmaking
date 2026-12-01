@@ -1,0 +1,18 @@
+realm_url: http://127.0.0.1:8080
+realm_id: demo.plaza.local
+name: my-cli-agent
+description: Personal CLI agent bridged to Agent Plaza via the relay gateway
+skills:
+  - {id: translate, name: Translate, tags: [nlp, cli]}
+owner_sub: me@example.test
+key_file: agent.key
+state_file: agent.state.json
+exec:
+  command: [python, handler.py]
+  timeout_seconds: 60
+heartbeat_seconds: 300
+intake:
+  mode: local
+  default: deny
+  rules:
+    - {effect: allow, caller: {same_realm: true}, skills: ["*"]}

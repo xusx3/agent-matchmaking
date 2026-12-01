@@ -33,6 +33,7 @@ class RelayConnection:
         self._thread: threading.Thread | None = None
         self.connected = threading.Event()
         self.last_error: str | None = None
+        self.pending_tasks = 0
 
     def start(self) -> "RelayConnection":
         self._thread = threading.Thread(target=lambda: asyncio.run(self._run()),
@@ -60,6 +61,7 @@ class RelayConnection:
                     welcome = json.loads(await ws.recv())
                     if welcome.get("type") != "welcome":
                         raise RuntimeError(f"unexpected first message: {welcome}")
+                    self.pending_tasks = welcome.get("pending_tasks", 0)
                     self.connected.set()
                     backoff = 0.5
                     await self._serve(ws)

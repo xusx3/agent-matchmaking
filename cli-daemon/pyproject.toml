@@ -1,0 +1,26 @@
+[project]
+name = "agent-plaza-cli-daemon"
+version = "0.1.0"
+description = "Agent Plaza CLI daemon — resident process bridging personal CLI agents to the relay gateway"
+requires-python = ">=3.11"
+dependencies = [
+    "agent-plaza-sdk",
+    "pyyaml>=6",
+]
+
+[project.scripts]
+plaza-daemon = "plaza_daemon.__main__:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "../sdk/python", "../server"]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["plaza_daemon*"]
