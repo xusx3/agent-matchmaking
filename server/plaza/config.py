@@ -50,6 +50,11 @@ class ServerConfig:
     org_claim_key: str = "groups"  # visibility mode 'org' matching key
     require_verified_for_listing: bool = False
 
+    relay_enabled: bool = False
+    relay_request_timeout_seconds: int = 30
+    relay_task_ttl_seconds: int = 86400
+    relay_max_payload_bytes: int = 1048576
+
     @property
     def realm_uri(self) -> str:
         return realm_uri(self.realm_id)
@@ -72,6 +77,7 @@ class ServerConfig:
             schemas_dir=Path(os.environ["PLAZA_SCHEMAS_DIR"]) if os.environ.get("PLAZA_SCHEMAS_DIR") else None,
             verifiers=verifiers,
             require_verified_for_listing=os.environ.get("PLAZA_REQUIRE_VERIFIED", "") == "1",
+            relay_enabled=os.environ.get("PLAZA_RELAY_ENABLED", "") == "1",
         )
 
     @classmethod

@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from plaza.api.app import create_app
 from plaza.builtin.mail_senders import InMemoryMailSender
 from plaza.config import ServerConfig
-from plaza_sdk import AgentIdentity, PlazaClient, build_card, send_message
+from plaza_sdk import AgentIdentity, PlazaClient, RelayConnection, build_card, send_message, text_result
 
 from agents import build_agent_app, summarize, translate
 
@@ -123,7 +123,7 @@ class FakeIdP:
 
 
 def verify_owner(client: PlazaClient, mode: str, mail: InMemoryMailSender, email: str, http: httpx.Client):
-    if mode == "public":
+    if mode in ("public", "relay"):
         ch = client.verification_challenge("email-otp", {"email": email})
         code = re.search(r"\b(\d{6})\b", mail.outbox[-1][2]).group(1)
         return client.complete_verification(ch["challenge_id"], {"email": email, "code": code})
@@ -135,12 +135,14 @@ def verify_owner(client: PlazaClient, mode: str, mail: InMemoryMailSender, email
 
 
 def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
+    relay = mode == "relay"
     realm_port, tr_port, sum_port = free_port(), free_port(), free_port()
     base = f"http://127.0.0.1:{realm_port}"
     # trust_env=False: some environments ship a NO_PROXY this httpx build misparses
     http = httpx.Client(timeout=10, trust_env=False)
     servers, threads = [], []
     idp = None
+    conn = None
 
     store_kw = {}
     if use_mysql:
@@ -161,7 +163,8 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
 
     mail = InMemoryMailSender()
     config = ServerConfig(realm_id=REALM, realm_key_seed=bytes(range(32)),
-                          verifiers=verifiers, require_verified_for_listing=True, **store_kw)
+                          verifiers=verifiers, require_verified_for_listing=True,
+                          relay_enabled=relay, **store_kw)
     realm_server, realm_thread = serve(create_app(config, mail_sender=mail), realm_port)
     servers.append(realm_server); threads.append(realm_thread)
     log(f"[realm]  {base}  (mode={mode}, store={'mysql' if use_mysql else 'sqlite'})")
@@ -177,11 +180,16 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         for name, form, skills, owner in specs:
             identity = AgentIdentity.generate()
             client = PlazaClient(base, identity, http=http)
-            card = build_card(identity, REALM, name,
-                              f"http://127.0.0.1:{tr_port if name == 'translator' else sum_port}/a2a"
-                              if form == "service" else "https://caller.demo.test/a2a",
-                              skills, form=form, owner_sub=owner,
-                              intake=INTAKE if form == "service" else None)
+            if name == "translator" and relay:
+                did = identity.did(REALM)
+                url = f"{base}/v1/relay/{did}/a2a"
+                card = build_card(identity, REALM, name, url, skills, form=form,
+                                  endpoint_mode="relay", owner_sub=owner, intake=INTAKE)
+            else:
+                url = (f"http://127.0.0.1:{tr_port if name == 'translator' else sum_port}/a2a"
+                       if form == "service" else "https://caller.demo.test/a2a")
+                card = build_card(identity, REALM, name, url, skills, form=form,
+                                  owner_sub=owner, intake=INTAKE if form == "service" else None)
             out = client.register(card)
             clients[name], dids[name] = client, card["plaza"]["did"]
             log(f"[register] {name} → {out['did']} ({out['cert_level']})")
@@ -191,15 +199,19 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
             out = verify_owner(clients[name], mode, mail, owner, http)
             log(f"[verify] {name} → {out['cert_level']} via {out['owner']['verified_by']['method']}")
 
-        # 3. start the two callee A2A servers (SDK TokenValidator guards)
+        # 3. start callee endpoints: summarizer always HTTP; translator HTTP
+        #    (direct) or an outbound-only relay connection (relay mode)
         for name, port, skill, handler in (("translator", tr_port, "translate", translate),
                                            ("summarizer", sum_port, "summarize", summarize)):
+            if name == "translator" and relay:
+                continue
             app = build_agent_app(dids[name], base, skill, handler, http=http)
             s, t = serve(app, port)
             servers.append(s); threads.append(t)
             log(f"[agent]  {name} listening on 127.0.0.1:{port}/a2a")
 
         caller = clients["caller-cli"]
+        tr_url = f"{base}/v1/relay/{dids['translator']}/a2a" if relay else f"http://127.0.0.1:{tr_port}/a2a"
 
         # 4. discover → authorize → call (translate)
         viewer = caller.viewer_token()
@@ -208,10 +220,42 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         log(f"[discover] skill=translate → {hits[0]['name']} ({hits[0]['cert_level']})")
 
         token = caller.access_token(dids["translator"], ["translate"])
-        result = send_message(f"http://127.0.0.1:{tr_port}/a2a",
-                              token, "你好 世界", skill="translate", http=http)
+        if relay:
+            # offline phase: translator not connected yet → store-and-forward
+            offline = http.post(tr_url, json={
+                "jsonrpc": "2.0", "id": "off1", "method": "message/send",
+                "params": {"message": {"role": "user", "parts": [{"kind": "text", "text": "你好 世界"}],
+                                       "metadata": {"skill": "translate"}}}},
+                headers={"Authorization": f"Bearer {token}"})
+            task_id = offline.json()["result"]["id"]
+            assert offline.json()["result"]["status"]["state"] == "submitted"
+            log(f"[relay]  offline message/send → task {task_id[:8]}… submitted")
+
+            def tr_handler(message):
+                text = next((p["text"] for p in message.get("parts", []) if p.get("kind") == "text"), "")
+                return text_result(translate(text))
+
+            conn = RelayConnection(base, clients["translator"].identity, dids["translator"], tr_handler).start()
+            assert conn.wait_connected(10), conn.last_error
+            log("[relay]  translator connected (outbound WS only); pending task delivered")
+            state = "submitted"
+            for _ in range(50):
+                poll_token = caller.access_token(dids["translator"], ["translate"])
+                got = http.post(tr_url, json={"jsonrpc": "2.0", "id": "poll", "method": "tasks/get",
+                                              "params": {"id": task_id}},
+                                headers={"Authorization": f"Bearer {poll_token}"})
+                state = got.json()["result"]["status"]["state"]
+                if state == "completed":
+                    break
+                time.sleep(0.1)
+            assert state == "completed", state
+            log("[relay]  tasks/get → completed (store-and-forward loop closed)")
+            token = caller.access_token(dids["translator"], ["translate"])
+
+        result = send_message(tr_url, token, "你好 世界", skill="translate", http=http)
         text = result["parts"][0]["text"]
-        log(f"[a2a]    translate('你好 世界') → '{text}'  (caller={result['metadata']['caller']})")
+        via = result.get("metadata", {}).get("caller", "relay-gateway")
+        log(f"[a2a]    translate('你好 世界') → '{text}'  (caller={via})")
         assert text == "hello world", text
 
         # 5. second callee (summarize)
@@ -223,8 +267,8 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         log(f"[a2a]    summarize(...) → '{summary}'")
         assert summary.startswith("agent plaza lets every kind of agent") and summary.endswith("…")
 
-        # 6. negative path: calling without a token must fail at the callee guard
-        resp = http.post(f"http://127.0.0.1:{tr_port}/a2a", json={
+        # 6. negative path: calling without a token must fail (callee guard / gateway)
+        resp = http.post(tr_url, json={
             "jsonrpc": "2.0", "id": "x", "method": "message/send",
             "params": {"message": {"role": "user", "parts": [{"kind": "text", "text": "hi"}]}}})
         assert resp.status_code == 401, resp.status_code
@@ -241,6 +285,8 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         log("[done]   full loop verified OK")
         return out
     finally:
+        if conn:
+            conn.stop()
         for s in servers:
             s.should_exit = True
         for t in threads:
@@ -253,6 +299,8 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sso", action="store_true", help="enterprise mode: OIDC SSO owner verification")
+    parser.add_argument("--relay", action="store_true", help="translator runs in relay mode (outbound WS only)")
     parser.add_argument("--mysql", action="store_true", help="use the MySQL store/search backends")
     args = parser.parse_args()
-    run(mode="enterprise" if args.sso else "public", use_mysql=args.mysql)
+    mode = "relay" if args.relay else ("enterprise" if args.sso else "public")
+    run(mode=mode, use_mysql=args.mysql)

@@ -16,8 +16,15 @@ The callees guard their A2A endpoints with the SDK `TokenValidator`
 pip install -e ../../server -e ../../sdk/python   # or set PYTHONPATH
 python run_demo.py            # public-realm config: email-otp owner verification
 python run_demo.py --sso      # enterprise config: OIDC SSO (local fake IdP, RS256)
+python run_demo.py --relay    # translator runs in RELAY mode (outbound WS only)
 python run_demo.py --mysql    # realm persisted in MySQL (127.0.0.1:3306, db plaza)
 ```
+
+`--relay` shows the Phase 2 long-tail path: the translator has **no HTTP server** —
+it holds an outbound WebSocket to the realm's relay gateway. The demo first sends
+a message while it is offline (store-and-forward → `submitted`), then connects
+(task delivered → `completed` via `tasks/get`), then calls it online — the caller
+flow is identical to direct mode, demonstrating gateway transparency.
 
 `--sso` starts a minimal OIDC implicit-flow IdP (JWKS + `/login?nonce=...`),
 configures the realm's `corporate-sso` verifier against it, and shows IdP

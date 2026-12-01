@@ -108,7 +108,7 @@ def truncate_mysql() -> None:
     with conn.cursor() as cur:
         cur.execute("SHOW TABLES")
         existing = {r[0] for r in cur.fetchall()}
-        for table in ("agents", "jtis", "challenges", "rate_buckets", "search_index", "search_skill"):
+        for table in ("agents", "jtis", "challenges", "rate_buckets", "search_index", "search_skill", "relay_tasks"):
             if table in existing:
                 cur.execute(f"TRUNCATE TABLE {table}")
     conn.close()

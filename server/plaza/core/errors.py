@@ -18,6 +18,7 @@ ERROR_REGISTRY = {
     "invalid_assertion": (401, "Client assertion missing, malformed, or signature invalid"),
     "invalid_client": (401, "Client authentication failed"),
     "invalid_query": (400, "Discovery query parameters invalid"),
+    "relay_task_not_found": (404, "Relay task unknown or purged"),
 }
 
 

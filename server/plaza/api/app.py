@@ -34,6 +34,7 @@ class PlazaContext:
     mapper: ClaimsMapper | None = None
     search: SearchBackend | None = None
     audit: object | None = None  # AuditSink; NullAuditSink when unconfigured
+    hub: object | None = None  # RelayHub (protocol.md §8.1)
 
     @property
     def realm_pk_raw(self) -> bytes:
@@ -120,6 +121,7 @@ def _build_context(
 
     from ..builtin.claims_mappers import KeyFilterMapper
     from ..builtin.policy_webhook import HttpWebhookEvaluator
+    from .relay_hub import RelayHub
 
     return PlazaContext(
         config=config,
@@ -133,6 +135,7 @@ def _build_context(
         mapper=KeyFilterMapper(config.claims_keys),
         search=search,
         audit=audit,
+        hub=RelayHub(),
     )
 
 
@@ -162,11 +165,13 @@ def create_app(
 
     from .routes import router as agents_router
     from .routes_discovery import router as discovery_router
+    from .routes_relay import router as relay_router
     from .routes_token import router as token_router
     from .routes_verification import router as verification_router
 
     app.include_router(agents_router)
     app.include_router(discovery_router)
+    app.include_router(relay_router)
     app.include_router(verification_router)
     app.include_router(token_router)
     return app

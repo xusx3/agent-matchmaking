@@ -106,8 +106,8 @@ async def token_endpoint(request: Request):
         return _oauth_error(ctx, 403, "access_denied", "", plaza_code="agent_expired")
 
     cc = callee.card
-    if cc["plaza"]["endpoint_mode"] == "relay":
-        raise PlazaError("relay_not_supported", f"{callee_did} is relay-only; relay gateway is Phase 2")
+    if cc["plaza"]["endpoint_mode"] == "relay" and not ctx.config.relay_enabled:
+        raise PlazaError("relay_not_supported", f"{callee_did} is relay-only and relay is not enabled on this realm")
 
     skill_ids = []
     for s in scopes:

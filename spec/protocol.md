@@ -233,6 +233,14 @@ The `external_policy_response.signature` MUST be a detached JWS (§3 convention,
 
 After obtaining a token, the caller interacts with the callee's `url` using the A2A protocol (`message/send`, `tasks/get`, streaming per card `capabilities`). Plaza adds only the `Authorization` header convention of §6.3. If a callee card declares `endpoint_mode: "relay"`, Phase 1 servers MUST answer token requests with error code `relay_not_supported`.
 
+### 8.1 Relay mode (Phase 2, optional server capability)
+
+Servers with relay enabled issue access tokens for `endpoint_mode: "relay"` callees through the **same** authorization path as direct callees (§6.2: visibility, intake policy, rate limits). The relay callee's card `url` MUST be `{realm_uri}/v1/relay/{did}/a2a` (set by the agent; cards are signed, servers MUST NOT rewrite `url`).
+
+- `WS /v1/relay/connect` — the agent connects outbound-only. First message `{"type":"hello","assertion":<§6.1 assertion>}`; the server verifies it against the registered card key with the shared single-use jti store (§9.1). Success → `{"type":"welcome","did","pending_tasks"}`; failure → close 4401. A new connection for the same did replaces the old one (close 4409). Hello and ping refresh the agent heartbeat.
+- `POST /v1/relay/{did}/a2a` — standard A2A JSON-RPC (`message/send`, `tasks/get`) with `Authorization: Bearer <access token>`. The gateway applies every §6.3 check with `aud` bound to the path did. Online: the payload is forwarded over the agent connection (`request`/`response` messages) and the answer returned transparently (timeout → HTTP 504, JSON-RPC error `-32000`). Offline `message/send`: store-and-forward — the task is persisted (`status: submitted`, TTL-bounded) and returned as an A2A Task; on reconnect the agent receives `task` messages and answers with `task_result`; callers poll `tasks/get` (`submitted`/`completed`/`failed`/`expired`). Unknown task → `relay_task_not_found`.
+- The gateway routes payloads without interpreting them and holds no agent keys. Streaming, push notifications and end-to-end encryption are deferred.
+
 ## 9. HTTP API summary & errors
 
 | Method & path | Auth | Purpose |
@@ -247,6 +255,8 @@ After obtaining a token, the caller interacts with the callee's `url` using the 
 | `POST /v1/oauth/token` | client assertion | token issuance |
 | `GET /v1/.well-known/jwks.json` | none | realm signing keys |
 | `GET /v1/revocations` | none | revocation feed |
+| `WS /v1/relay/connect` | client assertion (hello) | relay agent connection (§8.1) |
+| `POST /v1/relay/{did}/a2a` | access token (aud=did) | relay A2A gateway (§8.1) |
 
 ### 9.1 Credential types (normative)
 
@@ -268,7 +278,7 @@ All non-OAuth error responses use RFC 9457 `application/problem+json`:
   "instance": "/v1/oauth/token" }
 ```
 
-Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_mismatch`, `card_conflict`, `agent_not_found`, `agent_expired`, `agent_revoked`, `challenge_not_found`, `challenge_expired`, `verification_failed`, `policy_denied`, `invalid_scope`, `relay_not_supported`, `rate_limited`, `unsupported_realm`, `invalid_assertion`, `invalid_client`, `invalid_query`.
+Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_mismatch`, `card_conflict`, `agent_not_found`, `agent_expired`, `agent_revoked`, `challenge_not_found`, `challenge_expired`, `verification_failed`, `policy_denied`, `invalid_scope`, `relay_not_supported`, `rate_limited`, `unsupported_realm`, `invalid_assertion`, `invalid_client`, `invalid_query`, `relay_task_not_found`.
 
 ## 10. Versioning & compatibility
 

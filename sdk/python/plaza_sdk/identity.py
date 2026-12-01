@@ -42,11 +42,12 @@ def build_card(
     identity: AgentIdentity,
     realm_id: str,
     name: str,
-    url: str,
-    skills: list[dict],
+    url: str | None = None,
+    skills: list[dict] | None = None,
     *,
     description: str = "",
     form: str = "service",
+    endpoint_mode: str = "direct",
     owner_sub: str = "owner@example.test",
     owner_type: str = "person",
     visibility: dict | None = None,
@@ -54,7 +55,17 @@ def build_card(
     version: str = "1.0.0",
     ttl_seconds: int = 86400,
 ) -> dict:
-    """Build an unsigned plaza/0.1 Agent Card; sign with identity.sign_card()."""
+    """Build an unsigned plaza/0.1 Agent Card; sign with identity.sign_card().
+
+    relay mode: url defaults to the realm's gateway endpoint for this did
+    (protocol.md §8.1 — the card is signed, so the agent sets it itself).
+    """
+    skills = skills or []
+    did = identity.did(realm_id)
+    if url is None:
+        if endpoint_mode != "relay":
+            raise ValueError("url is required for direct-mode cards")
+        url = f"{crypto.realm_uri(realm_id)}/v1/relay/{did}/a2a"
     skills = [
         {"description": s.get("description") or s["name"], **s} for s in skills
     ]
@@ -68,10 +79,10 @@ def build_card(
         "skills": skills,
         "securitySchemes": {"plaza_jwt": {"type": "http", "scheme": "bearer"}},
         "plaza": {
-            "did": identity.did(realm_id),
+            "did": did,
             "public_key": identity.public_jwk(),
             "form": form,
-            "endpoint_mode": "direct",
+            "endpoint_mode": endpoint_mode,
             "owner": {
                 "type": owner_type,
                 "display": owner_sub,

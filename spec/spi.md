@@ -78,6 +78,9 @@ list_revocations(since) -> [Revocation] / revoke(did, reason)
 put_challenge(...) / take_challenge(id) -> Challenge | None      # single-use
 jti_seen(jti, window_s) -> bool / jti_mark(jti, ttl_s)
 rate_bucket(key, rate) -> bool                                    # token bucket
+put_relay_task(task) / get_relay_task(task_id) -> dict | None     # §8.1 store-and-forward
+update_relay_task(task_id, status, result) -> bool
+list_pending_relay_tasks(did, now) -> [dict]                      # submitted, unexpired
 ```
 
 - `mysql` and `sqlite` built-ins; `postgres` planned. All MUST pass the Store conformance suite (integration tests in `server/tests/spi/`).

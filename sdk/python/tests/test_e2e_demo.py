@@ -18,3 +18,9 @@ def test_enterprise_sso_demo():
     out = run_demo.run(mode="enterprise", log=lambda *a: None)
     assert out["translate"] == "hello world"
     assert out["sso_groups"] == ["team-a"]
+
+
+def test_relay_demo():
+    out = run_demo.run(mode="relay", log=lambda *a: None)
+    assert out["translate"] == "hello world"
+    assert out["summary"].endswith("…")

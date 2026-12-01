@@ -28,6 +28,16 @@ CREATE TABLE IF NOT EXISTS challenges (
     data TEXT NOT NULL,
     expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS relay_tasks (
+    task_id TEXT PRIMARY KEY,
+    did TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL,
+    result TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_relay_did ON relay_tasks(did, status);
 """
 
 _RATE_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -170,3 +180,45 @@ class SqliteStore(Store):
             )
             self._conn.commit()
             return cur.rowcount == 1
+
+    @staticmethod
+    def _relay_row(row) -> dict:
+        return {
+            "task_id": row["task_id"], "did": row["did"], "payload": json.loads(row["payload"]),
+            "status": row["status"], "result": json.loads(row["result"]) if row["result"] else None,
+            "created_at": row["created_at"], "expires_at": row["expires_at"],
+        }
+
+    def put_relay_task(self, task: dict) -> None:
+        with self._lock:
+            self._conn.execute(
+                """INSERT OR REPLACE INTO relay_tasks
+                   (task_id, did, payload, status, result, created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (task["task_id"], task["did"], json.dumps(task["payload"]), task["status"],
+                 json.dumps(task["result"]) if task.get("result") is not None else None,
+                 task["created_at"], task["expires_at"]),
+            )
+            self._conn.commit()
+
+    def get_relay_task(self, task_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM relay_tasks WHERE task_id = ?", (task_id,)).fetchone()
+        return self._relay_row(row) if row else None
+
+    def update_relay_task(self, task_id: str, status: str, result: dict | None) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE relay_tasks SET status = ?, result = ? WHERE task_id = ?",
+                (status, json.dumps(result) if result is not None else None, task_id),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def list_pending_relay_tasks(self, did: str, now: int) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM relay_tasks WHERE did = ? AND status = 'submitted' AND expires_at > ? ORDER BY created_at",
+                (did, now),
+            ).fetchall()
+        return [self._relay_row(r) for r in rows]

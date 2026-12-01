@@ -36,6 +36,16 @@ _SCHEMA = [
         tokens DOUBLE NOT NULL,
         last_ts DOUBLE NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC""",
+    """CREATE TABLE IF NOT EXISTS relay_tasks (
+        task_id VARCHAR(64) PRIMARY KEY,
+        did VARCHAR(300) NOT NULL,
+        payload MEDIUMTEXT NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        result MEDIUMTEXT NULL,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        KEY idx_relay_did (did, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC""",
 ]
 
 _RATE_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -169,3 +179,46 @@ class MysqlStore(Store):
                 (json.dumps(attestation, ensure_ascii=False), owner_key, did),
             )
         return n == 1
+
+    @staticmethod
+    def _relay_row(row) -> dict:
+        return {
+            "task_id": row[0], "did": row[1], "payload": json.loads(row[2]),
+            "status": row[3], "result": json.loads(row[4]) if row[4] else None,
+            "created_at": row[5], "expires_at": row[6],
+        }
+
+    def put_relay_task(self, task: dict) -> None:
+        with self._lock, self._cur() as cur:
+            cur.execute(
+                """INSERT INTO relay_tasks (task_id, did, payload, status, result, created_at, expires_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)
+                   ON DUPLICATE KEY UPDATE payload = VALUES(payload), status = VALUES(status),
+                     result = VALUES(result), expires_at = VALUES(expires_at)""",
+                (task["task_id"], task["did"], json.dumps(task["payload"], ensure_ascii=False),
+                 task["status"], json.dumps(task["result"], ensure_ascii=False) if task.get("result") is not None else None,
+                 task["created_at"], task["expires_at"]),
+            )
+
+    def get_relay_task(self, task_id: str) -> dict | None:
+        with self._lock, self._cur() as cur:
+            cur.execute("SELECT * FROM relay_tasks WHERE task_id = %s", (task_id,))
+            row = cur.fetchone()
+        return self._relay_row(row) if row else None
+
+    def update_relay_task(self, task_id: str, status: str, result: dict | None) -> bool:
+        with self._lock, self._cur() as cur:
+            n = cur.execute(
+                "UPDATE relay_tasks SET status = %s, result = %s WHERE task_id = %s",
+                (status, json.dumps(result, ensure_ascii=False) if result is not None else None, task_id),
+            )
+        return n == 1
+
+    def list_pending_relay_tasks(self, did: str, now: int) -> list[dict]:
+        with self._lock, self._cur() as cur:
+            cur.execute(
+                "SELECT * FROM relay_tasks WHERE did = %s AND status = 'submitted' AND expires_at > %s ORDER BY created_at",
+                (did, now),
+            )
+            rows = cur.fetchall()
+        return [self._relay_row(r) for r in rows]

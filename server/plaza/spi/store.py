@@ -66,3 +66,18 @@ class Store(ABC):
     @abstractmethod
     def update_verification(self, did: str, attestation: dict, owner_key: str) -> bool:
         """Promote to L1: replace attestation envelope and record the owner key."""
+
+    # -- relay store-and-forward (protocol.md §8.1) -------------------------
+    @abstractmethod
+    def put_relay_task(self, task: dict) -> None:
+        """task: {task_id, did, payload, status, result, created_at, expires_at}."""
+
+    @abstractmethod
+    def get_relay_task(self, task_id: str) -> dict | None: ...
+
+    @abstractmethod
+    def update_relay_task(self, task_id: str, status: str, result: dict | None) -> bool: ...
+
+    @abstractmethod
+    def list_pending_relay_tasks(self, did: str, now: int) -> list[dict]:
+        """status=submitted and unexpired, ordered by created_at."""

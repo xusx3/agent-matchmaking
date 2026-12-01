@@ -139,3 +139,23 @@ def test_expiry_semantics(store):
     now = rec.registered_at
     assert store.get_card(rec.did).is_expired(now + 100) is False
     assert store.get_card(rec.did).is_expired(now + 101) is True
+
+
+def test_relay_tasks(store):
+    now = int(time.time())
+    did = f"did:plaza:test.plaza.dev:{uuid.uuid4().hex[:20]}"
+    task = {"task_id": uuid.uuid4().hex, "did": did, "payload": {"method": "message/send", "中文": True},
+            "status": "submitted", "result": None, "created_at": now, "expires_at": now + 3600}
+    store.put_relay_task(task)
+    assert store.get_relay_task(task["task_id"]) == task
+    assert store.get_relay_task("missing") is None
+
+    pending = store.list_pending_relay_tasks(did, now)
+    assert [t["task_id"] for t in pending] == [task["task_id"]]
+    assert store.list_pending_relay_tasks(did, now + 3601) == []  # expired excluded
+
+    assert store.update_relay_task(task["task_id"], "completed", {"answer": 42}) is True
+    got = store.get_relay_task(task["task_id"])
+    assert got["status"] == "completed" and got["result"] == {"answer": 42}
+    assert store.list_pending_relay_tasks(did, now) == []  # completed not pending
+    assert store.update_relay_task("missing", "completed", None) is False
