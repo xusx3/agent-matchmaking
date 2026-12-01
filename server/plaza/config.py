@@ -55,6 +55,11 @@ class ServerConfig:
     relay_task_ttl_seconds: int = 86400
     relay_max_payload_bytes: int = 1048576
 
+    notifier_enabled: bool = False
+    notifier_sweep_seconds: int = 60
+    notifier_queue_size: int = 1000
+    notifier_webhook_timeout_seconds: int = 5
+
     @property
     def realm_uri(self) -> str:
         return realm_uri(self.realm_id)
@@ -78,6 +83,7 @@ class ServerConfig:
             verifiers=verifiers,
             require_verified_for_listing=os.environ.get("PLAZA_REQUIRE_VERIFIED", "") == "1",
             relay_enabled=os.environ.get("PLAZA_RELAY_ENABLED", "") == "1",
+            notifier_enabled=os.environ.get("PLAZA_NOTIFIER_ENABLED", "") == "1",
         )
 
     @classmethod

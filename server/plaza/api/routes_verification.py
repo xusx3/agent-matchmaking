@@ -101,6 +101,11 @@ async def complete_verification(did: str, request: Request):
         "ts": now, "realm": ctx.config.realm_id, "event_type": "agent.verified",
         "outcome": "success", "target_did": did, "detail": {"method": ch["method"]},
     })
+    ctx.notifier.emit(
+        {"ts": now, "event": "agent_updated", "did": did,
+         "summary": {"name": record.card["name"], "cert_level": "L1"}},
+        record.card["plaza"]["visibility"], claims,
+    )
 
     owner_token = jwt_sign(
         {

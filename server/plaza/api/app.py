@@ -35,6 +35,7 @@ class PlazaContext:
     search: SearchBackend | None = None
     audit: object | None = None  # AuditSink; NullAuditSink when unconfigured
     hub: object | None = None  # RelayHub (protocol.md §8.1)
+    notifier: object | None = None  # Notifier (protocol.md §5.4)
 
     @property
     def realm_pk_raw(self) -> bytes:
@@ -121,7 +122,15 @@ def _build_context(
 
     from ..builtin.claims_mappers import KeyFilterMapper
     from ..builtin.policy_webhook import HttpWebhookEvaluator
+    from ..spi.notifier import NullNotifier
     from .relay_hub import RelayHub
+
+    if config.notifier_enabled:
+        from ..builtin.notifier import NotifierHub
+
+        notifier = NotifierHub(store, config, audit=audit)
+    else:
+        notifier = NullNotifier()
 
     return PlazaContext(
         config=config,
@@ -136,6 +145,7 @@ def _build_context(
         search=search,
         audit=audit,
         hub=RelayHub(),
+        notifier=notifier,
     )
 
 
@@ -163,14 +173,21 @@ def create_app(
             media_type="application/problem+json",
         )
 
+    @app.on_event("shutdown")
+    def _shutdown():
+        if hasattr(ctx.notifier, "close"):
+            ctx.notifier.close()
+
     from .routes import router as agents_router
     from .routes_discovery import router as discovery_router
+    from .routes_events import router as events_router
     from .routes_relay import router as relay_router
     from .routes_token import router as token_router
     from .routes_verification import router as verification_router
 
     app.include_router(agents_router)
     app.include_router(discovery_router)
+    app.include_router(events_router)
     app.include_router(relay_router)
     app.include_router(verification_router)
     app.include_router(token_router)

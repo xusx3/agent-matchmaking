@@ -1,4 +1,5 @@
 """PlazaClient — registry, verification, tokens, discovery (protocol.md §4–§6)."""
+import json
 import time
 
 import httpx
@@ -128,3 +129,32 @@ class PlazaClient:
 
     def jwks(self) -> dict:
         return self._request("GET", "/v1/.well-known/jwks.json").json()
+
+    # -- notifications (§5.4) -------------------------------------------------
+    def events(self, token: str | None = None, events: list[str] | None = None):
+        """SSE stream: yields notification_event dicts until the caller stops iterating."""
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        params = {"event": ",".join(events)} if events else {}
+        with self._http.stream("GET", self._url("/v1/events"), headers=headers,
+                               params=params, timeout=None) as resp:
+            if resp.status_code >= 400:
+                raise PlazaError(resp.status_code, resp.json())
+            for line in resp.iter_lines():
+                if line.startswith("data: "):
+                    yield json.loads(line[len("data: "):])
+
+    def create_subscription(self, url: str, token: str, events: list[str] | None = None,
+                            secret: str | None = None) -> dict:
+        body = {"url": url, "events": events or []}
+        if secret:
+            body["secret"] = secret
+        return self._request("POST", "/v1/subscriptions", json=body,
+                             headers={"Authorization": f"Bearer {token}"}).json()
+
+    def list_subscriptions(self, token: str) -> dict:
+        return self._request("GET", "/v1/subscriptions",
+                             headers={"Authorization": f"Bearer {token}"}).json()
+
+    def delete_subscription(self, subscription_id: str, token: str) -> dict:
+        return self._request("DELETE", f"/v1/subscriptions/{subscription_id}",
+                             headers={"Authorization": f"Bearer {token}"}).json()

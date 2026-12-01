@@ -159,3 +159,21 @@ def test_relay_tasks(store):
     assert got["status"] == "completed" and got["result"] == {"answer": 42}
     assert store.list_pending_relay_tasks(did, now) == []  # completed not pending
     assert store.update_relay_task("missing", "completed", None) is False
+
+
+def test_subscriptions_and_iter_records(store):
+    now = int(time.time())
+    sub = {"subscription_id": uuid.uuid4().hex, "url": "https://hook.test/x",
+           "events": ["agent_registered"], "secret": "s3cret",
+           "subscriber": {"kind": "agent", "did": "did:plaza:test.plaza.dev:x", "realm": "test.plaza.dev", "owner_claims": {}},
+           "created_at": now}
+    store.put_subscription(sub)
+    assert store.get_subscription(sub["subscription_id"]) == sub
+    assert any(s["subscription_id"] == sub["subscription_id"] for s in store.list_subscriptions())
+    assert store.delete_subscription(sub["subscription_id"]) is True
+    assert store.delete_subscription(sub["subscription_id"]) is False
+    assert store.get_subscription(sub["subscription_id"]) is None
+
+    rec = make_record()
+    store.put_card(rec)
+    assert any(r.did == rec.did for r in store.iter_agent_records())

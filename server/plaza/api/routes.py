@@ -118,6 +118,13 @@ async def register_agent(request: Request):
         "outcome": "success", "target_did": did,
         "detail": {"cert_level": attestation_payload["cert_level"]},
     })
+    ctx.notifier.emit(
+        {"ts": now, "event": "agent_registered" if created else "agent_updated", "did": did,
+         "summary": {"name": card["name"], "form": card["plaza"]["form"],
+                     "cert_level": attestation_payload["cert_level"],
+                     "skills": [s["id"] for s in card.get("skills", [])]}},
+        card["plaza"]["visibility"], attestation_payload["owner"].get("claims", {}),
+    )
 
     return JSONResponse(
         status_code=201 if created else 200,
@@ -211,6 +218,12 @@ async def revoke_agent(did: str, request: Request):
         "outcome": "success", "target_did": did,
         "detail": {"via": "assertion" if assertion else "owner_token"},
     })
+    ctx.notifier.emit(
+        {"ts": now, "event": "agent_revoked", "did": did,
+         "summary": {"name": record.card["name"]}},
+        record.card["plaza"]["visibility"],
+        record.attestation["attestation"].get("owner", {}).get("claims", {}),
+    )
     return {"did": did, "revoked_at": now}
 
 

@@ -46,6 +46,14 @@ _SCHEMA = [
         expires_at BIGINT NOT NULL,
         KEY idx_relay_did (did, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC""",
+    """CREATE TABLE IF NOT EXISTS subscriptions (
+        subscription_id VARCHAR(64) PRIMARY KEY,
+        url VARCHAR(2048) NOT NULL,
+        events TEXT NOT NULL,
+        secret VARCHAR(128) NOT NULL,
+        subscriber TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
 ]
 
 _RATE_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -222,3 +230,47 @@ class MysqlStore(Store):
             )
             rows = cur.fetchall()
         return [self._relay_row(r) for r in rows]
+
+    @staticmethod
+    def _sub_row(row) -> dict:
+        return {
+            "subscription_id": row[0], "url": row[1], "events": json.loads(row[2]),
+            "secret": row[3], "subscriber": json.loads(row[4]), "created_at": row[5],
+        }
+
+    def put_subscription(self, sub: dict) -> None:
+        with self._lock, self._cur() as cur:
+            cur.execute(
+                """INSERT INTO subscriptions (subscription_id, url, events, secret, subscriber, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s)
+                   ON DUPLICATE KEY UPDATE url = VALUES(url), events = VALUES(events),
+                     secret = VALUES(secret), subscriber = VALUES(subscriber)""",
+                (sub["subscription_id"], sub["url"], json.dumps(sub["events"]), sub["secret"],
+                 json.dumps(sub["subscriber"]), sub["created_at"]),
+            )
+
+    def get_subscription(self, subscription_id: str) -> dict | None:
+        with self._lock, self._cur() as cur:
+            cur.execute("SELECT * FROM subscriptions WHERE subscription_id = %s", (subscription_id,))
+            row = cur.fetchone()
+        return self._sub_row(row) if row else None
+
+    def list_subscriptions(self) -> list[dict]:
+        with self._lock, self._cur() as cur:
+            cur.execute("SELECT * FROM subscriptions ORDER BY created_at")
+            rows = cur.fetchall()
+        return [self._sub_row(r) for r in rows]
+
+    def delete_subscription(self, subscription_id: str) -> bool:
+        with self._lock, self._cur() as cur:
+            n = cur.execute("DELETE FROM subscriptions WHERE subscription_id = %s", (subscription_id,))
+        return n == 1
+
+    def iter_agent_records(self):
+        with self._lock, self._cur() as cur:
+            cur.execute("SELECT did FROM agents")
+            dids = [r[0] for r in cur.fetchall()]
+        for did in dids:
+            record = self.get_card(did)
+            if record is not None:
+                yield record

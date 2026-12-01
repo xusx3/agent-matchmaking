@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS relay_tasks (
     expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_relay_did ON relay_tasks(did, status);
+CREATE TABLE IF NOT EXISTS subscriptions (
+    subscription_id TEXT PRIMARY KEY,
+    url TEXT NOT NULL,
+    events TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    subscriber TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
 """
 
 _RATE_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -222,3 +230,44 @@ class SqliteStore(Store):
                 (did, now),
             ).fetchall()
         return [self._relay_row(r) for r in rows]
+
+    @staticmethod
+    def _sub_row(row) -> dict:
+        return {
+            "subscription_id": row["subscription_id"], "url": row["url"],
+            "events": json.loads(row["events"]), "secret": row["secret"],
+            "subscriber": json.loads(row["subscriber"]), "created_at": row["created_at"],
+        }
+
+    def put_subscription(self, sub: dict) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO subscriptions (subscription_id, url, events, secret, subscriber, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (sub["subscription_id"], sub["url"], json.dumps(sub["events"]), sub["secret"],
+                 json.dumps(sub["subscriber"]), sub["created_at"]),
+            )
+            self._conn.commit()
+
+    def get_subscription(self, subscription_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM subscriptions WHERE subscription_id = ?", (subscription_id,)).fetchone()
+        return self._sub_row(row) if row else None
+
+    def list_subscriptions(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM subscriptions ORDER BY created_at").fetchall()
+        return [self._sub_row(r) for r in rows]
+
+    def delete_subscription(self, subscription_id: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM subscriptions WHERE subscription_id = ?", (subscription_id,))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def iter_agent_records(self):
+        with self._lock:
+            rows = self._conn.execute("SELECT did FROM agents").fetchall()
+        for row in rows:
+            record = self.get_card(row["did"])
+            if record is not None:
+                yield record

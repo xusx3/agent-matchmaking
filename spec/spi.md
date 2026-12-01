@@ -109,11 +109,19 @@ emit(event: audit_event)
 ## 8. Notifier
 
 ```
-subscribe(filter) -> subscription_id / unsubscribe(id)
-emit(event: notification_event)   # fan-out to webhooks/SSE subscribers
+emit(event: notification_event, visibility: dict, owner_claims: dict)   # fan-out; non-blocking
 ```
 
-- `noop` default; `http-webhook` with HMAC signing (same secret mechanics as verifier webhook). Phase 1 exposes subscription via SSE `GET /v1/events` (optional endpoint).
+- Built-in hub: SSE connection queues (`GET /v1/events`) + store-backed webhook
+  subscriptions with HMAC-SHA256 signing and backoff retry (protocol.md §5.4).
+  `noop` when disabled.
+- **Visibility filtering is mandatory per subscriber** (§5.3): the hub receives
+  the target's visibility/owner_claims with each event and admits each subscriber
+  individually; webhook subscribers are filtered by their subscribe-time identity
+  snapshot.
+- SSE subscriptions are connection-scoped (no id); webhook subscriptions are
+  persistent (Store SPI: put/get/list/delete_subscription).
+- Third parties MAY add transports (e.g. enterprise message bus) behind `emit`.
 
 ---
 

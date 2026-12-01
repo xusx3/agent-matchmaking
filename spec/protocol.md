@@ -142,6 +142,15 @@ Let `V` = target card `plaza.visibility`, `viewer` = bearer of request (anonymou
 
 Invisible agents MUST return `404` (never `403`) on §5.2 to prevent enumeration.
 
+### 5.4 Event notifications (Phase 2, optional server capability)
+
+Servers with the notifier enabled push `notification_event`s (spi-payloads schema) on agent registered/updated/revoked/expired. **The §5.3 visibility rule applies to every subscriber**: events about agents invisible to a subscriber MUST NOT be delivered to it (existence must not leak through notifications).
+
+- `GET /v1/events` — SSE stream; optional Bearer (viewer/access/owner, parsed as in §5.1); anonymous receives public-agent events only. Optional `?event=<comma-separated subset>` filter. Bounded per-connection queue, drop-oldest; delivery is best-effort (the discovery API remains authoritative).
+- `POST /v1/subscriptions` — persistent webhook subscription `{url, events?, secret?}` (Bearer required). The secret is returned only in the creation response. Delivery: `POST url` with the event JSON, `X-Plaza-Timestamp: <unix>`, `X-Plaza-Signature: v1=<hex>` where signature = HMAC-SHA256(secret, `"{timestamp}.{body}"`). Non-2xx/timeout → backoff retry (3 attempts), then drop. The subscriber's identity is snapshotted at subscribe time and used for visibility filtering.
+- `GET /v1/subscriptions` / `DELETE /v1/subscriptions/{id}` — list/remove the caller's own subscriptions.
+- Notifier disabled → `notifier_not_supported` (501) on all of the above.
+
 ## 6. Authorization
 
 ### 6.1 Caller authentication: client assertion
@@ -257,6 +266,10 @@ Servers with relay enabled issue access tokens for `endpoint_mode: "relay"` call
 | `GET /v1/revocations` | none | revocation feed |
 | `WS /v1/relay/connect` | client assertion (hello) | relay agent connection (§8.1) |
 | `POST /v1/relay/{did}/a2a` | access token (aud=did) | relay A2A gateway (§8.1) |
+| `GET /v1/events` | optional viewer token | SSE event stream (§5.4) |
+| `POST /v1/subscriptions` | viewer token | create webhook subscription (§5.4) |
+| `GET /v1/subscriptions` | viewer token | list own subscriptions (§5.4) |
+| `DELETE /v1/subscriptions/{id}` | subscriber identity | remove subscription (§5.4) |
 
 ### 9.1 Credential types (normative)
 
@@ -278,7 +291,7 @@ All non-OAuth error responses use RFC 9457 `application/problem+json`:
   "instance": "/v1/oauth/token" }
 ```
 
-Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_mismatch`, `card_conflict`, `agent_not_found`, `agent_expired`, `agent_revoked`, `challenge_not_found`, `challenge_expired`, `verification_failed`, `policy_denied`, `invalid_scope`, `relay_not_supported`, `rate_limited`, `unsupported_realm`, `invalid_assertion`, `invalid_client`, `invalid_query`, `relay_task_not_found`.
+Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_mismatch`, `card_conflict`, `agent_not_found`, `agent_expired`, `agent_revoked`, `challenge_not_found`, `challenge_expired`, `verification_failed`, `policy_denied`, `invalid_scope`, `relay_not_supported`, `rate_limited`, `unsupported_realm`, `invalid_assertion`, `invalid_client`, `invalid_query`, `relay_task_not_found`, `notifier_not_supported`, `subscription_not_found`.
 
 ## 10. Versioning & compatibility
 

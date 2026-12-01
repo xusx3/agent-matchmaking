@@ -81,3 +81,21 @@ class Store(ABC):
     @abstractmethod
     def list_pending_relay_tasks(self, did: str, now: int) -> list[dict]:
         """status=submitted and unexpired, ordered by created_at."""
+
+    # -- notifier subscriptions (protocol.md §5.4) --------------------------
+    @abstractmethod
+    def put_subscription(self, sub: dict) -> None:
+        """sub: {subscription_id, url, events, secret, subscriber, created_at}."""
+
+    @abstractmethod
+    def get_subscription(self, subscription_id: str) -> dict | None: ...
+
+    @abstractmethod
+    def list_subscriptions(self) -> list[dict]: ...
+
+    @abstractmethod
+    def delete_subscription(self, subscription_id: str) -> bool: ...
+
+    @abstractmethod
+    def iter_agent_records(self):
+        """Yield all AgentRecords (expiry sweeper)."""
