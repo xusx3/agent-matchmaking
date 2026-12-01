@@ -11,7 +11,8 @@
       "required": ["agent_did", "owner_type"],
       "properties": {
         "agent_did": { "type": "string", "pattern": "^did:plaza:" },
-        "owner_type": { "enum": ["person", "org"] }
+        "owner_type": { "enum": ["person", "org"] },
+        "params": { "type": "object", "description": "Method-specific inputs supplied by the requester (e.g. {email} for email-otp)" }
       }
     },
     "verifier_begin_response": {

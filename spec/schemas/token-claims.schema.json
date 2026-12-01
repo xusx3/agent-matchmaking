@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:agentplaza:schema:token-claims:0.1",
   "title": "Agent Plaza access token claims (plaza/0.1)",
-  "description": "JWT claims for tokens issued by a Plaza realm. typ=access tokens authorize agent-to-agent calls (aud = callee DID). typ=viewer tokens authorize discovery API access (aud = realm URI, scope = 'plaza:discover'). Signed with EdDSA by the realm; verifiers use the realm JWKS at GET /v1/.well-known/jwks.json.",
+  "description": "JWT claims for tokens issued by a Plaza realm. typ=access tokens authorize agent-to-agent calls (aud = callee DID). typ=viewer tokens authorize discovery API access (aud = realm URI, scope = 'plaza:discover'). typ=owner tokens authorize owner-side management of one agent (sub = owner_key, did = agent DID; see protocol.md §9.1). Signed with EdDSA by the realm; verifiers use the realm JWKS at GET /v1/.well-known/jwks.json.",
   "type": "object",
   "additionalProperties": true,
   "required": ["iss", "sub", "aud", "iat", "exp", "jti", "scope", "typ"],
   "properties": {
     "iss": { "type": "string", "format": "uri", "description": "Realm URI: https://{realm_id}" },
-    "sub": { "type": "string", "pattern": "^did:plaza:", "description": "Caller agent DID" },
+    "sub": { "type": "string", "pattern": "^(did:plaza:|[0-9a-f]{32}$)", "description": "Caller agent DID (access/viewer) or owner_key (owner tokens)" },
     "aud": {
       "type": "string",
       "pattern": "^(did:plaza:|https://)",
@@ -17,7 +17,7 @@
     "iat": { "type": "integer" },
     "exp": { "type": "integer" },
     "jti": { "type": "string", "maxLength": 64 },
-    "typ": { "enum": ["access", "viewer"] },
+    "typ": { "enum": ["access", "viewer", "owner"] },
     "scope": {
       "type": "string",
       "description": "Space-separated. Grammar: 'skill:{skill_id}' (access) or 'plaza:discover' (viewer)."

@@ -73,15 +73,18 @@ A card SHOULD NOT be indexed for discovery until owner verification completes on
 
 ```
 POST /v1/agents/{did}/verification-challenge
-{ "method": "oidc" }
+{ "method": "oidc", "params": { "email": "owner@acme.com" } }   // params: method-specific inputs (email-otp requires email)
 → 200 { "challenge_id": "...", "method": "oidc", "expires_at": 1733000000,
         "redirect_url": "https://sso.acme.com/...", "params": {} }
 
 POST /v1/agents/{did}/verification
 { "challenge_id": "...", "response": { ...method-specific... } }
 → 200 { "did": "...", "cert_level": "L1",
-        "owner": { "type": "org", "display": "...", "claims": {...}, "verified_by": {...} } }
+        "owner": { "type": "org", "display": "...", "claims": {...}, "verified_by": {...} },
+        "owner_token": "<realm-signed JWT, typ=owner, see §9.1>" }
 ```
+
+- On success the server MUST issue an **owner token** scoped to this DID (default TTL 30 days). It authorizes owner-side revocation (§4.4) **without the agent key** — the recovery path when an agent key is compromised.
 
 - The verifier MUST be invoked with an agent-signed proof of key control (challenge includes a nonce the agent signs) so a malicious owner cannot claim someone else's agent.
 - `response` shapes: `email-otp` → `{email, code}`; `oidc` → `{id_token}` (server validates iss/aud/nonce against its verifier config); `webhook` → `{ticket, mac, timestamp}` (HMAC-SHA256 over `ticket|timestamp` with the shared secret).
@@ -101,7 +104,7 @@ Cards expire `ttl_seconds` after last heartbeat/update. Expired agents are exclu
 ### 4.4 Revocation
 
 ```
-DELETE /v1/agents/{did}      (authenticated via client assertion per §6.1, or owner session)
+DELETE /v1/agents/{did}      (authenticated via client assertion §6.1 by the agent key, OR via owner token §9.1)
 → 200 { "did": "...", "revoked_at": 1733000000 }
 ```
 
@@ -240,10 +243,22 @@ After obtaining a token, the caller interacts with the callee's `url` using the 
 | `GET /v1/agents` | optional viewer token | discovery search |
 | `GET /v1/agents/{did}` | per visibility | fetch card + attestation |
 | `POST /v1/agents/{did}/heartbeat` | agent key | liveness |
-| `DELETE /v1/agents/{did}` | agent key or owner | revoke |
+| `DELETE /v1/agents/{did}` | agent key (assertion) or owner token | revoke |
 | `POST /v1/oauth/token` | client assertion | token issuance |
 | `GET /v1/.well-known/jwks.json` | none | realm signing keys |
 | `GET /v1/revocations` | none | revocation feed |
+
+### 9.1 Credential types (normative)
+
+Three credential kinds exist and are NOT interchangeable:
+
+| Credential | Issued by | Proves | Accepted by |
+|-----------|-----------|--------|-------------|
+| **Client assertion** (§6.1) | the agent itself (self-signed JWT) | possession of the agent key | `POST /v1/oauth/token` (as `subject_token`), `DELETE /v1/agents/{did}`, `POST .../heartbeat` (JWS form). NEVER accepted for calling other agents. |
+| **Realm bearer token** (§6.2) | the realm key | authorization granted by policy | `typ=viewer`: discovery endpoints of the issuing realm. `typ=access`: presented to the **callee's A2A endpoint** (`aud` = callee DID), not to the Plaza. |
+| **Owner token** (§4.2) | the realm key | a verified owner's authority over one agent | `DELETE /v1/agents/{did}` (key-compromise recovery), `GET /v1/agents/{did}` for the owner's non-public cards. Claims: `typ=owner`, `sub=owner_key`, `did`, `aud=realm_uri`. `owner_key = lowercase_hex(sha256(realm_id \| method \| owner_claims.sub))[0:32]`. |
+
+**Single-use assertions (anti cross-endpoint replay):** client assertions carry no purpose binding, therefore every endpoint that verifies an assertion MUST consult the same realm-wide `jti` replay store (protocol.md §6.1). An assertion consumed at the token endpoint MUST be rejected at DELETE, and vice versa.
 
 All non-OAuth error responses use RFC 9457 `application/problem+json`:
 
