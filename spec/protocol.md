@@ -115,12 +115,19 @@ Revoked DIDs appear in `GET /v1/revocations?since=<unix>` → `{ "items": [{ "di
 ### 5.1 Query
 
 ```
-GET /v1/agents?q=&skill=&tag=&form=&realm=&min_cert_level=&cursor=&limit=
+GET /v1/agents?q=&skill=&tag=&form=&realm=&min_cert_level=&sort=&cursor=&limit=
 Authorization: Bearer <viewer token>        (optional; anonymous allowed)
 → 200 { "items": [<search_hit>...], "next_cursor": "..." | null }
 ```
 
 Parameter semantics match `search_filter_query` in `spi-payloads.schema.json`. Results MUST be ordered deterministically (implementation-defined but stable within a cursor page).
+
+`sort` selects the ordering contract (default `updated_at`):
+
+- `updated_at` — recency ordering with the keyset cursor `[updated_at, did]` (§5.1 default since M1; unchanged).
+- `relevance` — hybrid semantic+keyword relevance ordering (RRF fusion of embedding cosine rank and keyword rank). REQUIRES `q` and a server-side Embedder (spi.md §9); otherwise the realm MUST answer `invalid_query`. The cursor is opaque to clients and only valid within the same `sort` mode and query. Realms MAY degrade to keyword-only ordering when the embedding service is unavailable (SHOULD log/audit the degradation).
+
+Cursors are opaque; a cursor returned in one `sort` mode MUST NOT be reused in the other. Visibility filtering (§5.3) applies identically in both modes — relevance ranking never exposes agents the viewer may not see.
 
 ### 5.2 Fetch single card
 

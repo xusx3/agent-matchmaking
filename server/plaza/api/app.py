@@ -97,8 +97,8 @@ def _build_context(
                 "(built-ins: sqlite, mysql; postgres planned)"
             )
 
+    search_type = config.search_type or ("mysql" if config.store_type == "mysql" else "sqlite")
     if search is None:
-        search_type = config.search_type or ("mysql" if config.store_type == "mysql" else "sqlite")
         if search_type == "mysql":
             from ..builtin.search_mysql import MysqlSearch
 
@@ -109,6 +109,27 @@ def _build_context(
             search = SqliteSearch(config.store_path)
         else:
             raise ValueError(f"unknown search_type '{search_type}' (built-ins: sqlite, mysql)")
+
+    if config.embedder_type:
+        if config.embedder_type != "http-openai":
+            raise ValueError(
+                f"unknown embedder_type '{config.embedder_type}' (built-in: http-openai)"
+            )
+        from ..builtin.embedder_http import HttpEmbedder
+        from ..builtin.search_semantic import SemanticSearchBackend
+
+        embedder = HttpEmbedder(**config.embedder_config)
+        vector_db = (
+            {"type": "mysql", **config.store_config}
+            if search_type == "mysql"
+            else {"type": "sqlite", "path": config.store_path}
+        )
+        search = SemanticSearchBackend(
+            search, embedder, vector_db,
+            window=config.semantic_window,
+            scan_limit=config.semantic_scan_limit,
+            rrf_k=config.semantic_rrf_k,
+        )
 
     if audit is None:
         from ..builtin.audit_sinks import InMemoryAuditSink, JsonlAuditSink, NullAuditSink
@@ -177,6 +198,8 @@ def create_app(
     def _shutdown():
         if hasattr(ctx.notifier, "close"):
             ctx.notifier.close()
+        if hasattr(ctx.search, "close"):
+            ctx.search.close()
 
     from .routes import router as agents_router
     from .routes_discovery import router as discovery_router

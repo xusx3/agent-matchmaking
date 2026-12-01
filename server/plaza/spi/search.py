@@ -36,4 +36,11 @@ class SearchBackend(ABC):
     def search(self, query: dict, viewer) -> dict:
         """query: search_filter_query (spi-payloads schema).
         Returns {"items": [search_hit...], "next_cursor": str | None}.
-        Ordering MUST be deterministic: updated_at DESC, did ASC (keyset cursor)."""
+        Ordering MUST be deterministic: updated_at DESC, did ASC (keyset cursor),
+        unless the query asks for sort=relevance and the backend supports it —
+        then hits MAY carry an opaque per-hit "_cursor" the core paginates by."""
+
+    def get_rows(self, dids: list[str]) -> list[dict]:
+        """Point lookup of search_hit rows by did. Required for sort=relevance
+        (the semantic-hybrid backend fetches fused pages through it)."""
+        raise NotImplementedError(f"{type(self).__name__} does not support get_rows")

@@ -36,3 +36,14 @@ require_verified_for_listing: true   # unverified (L0) agents stay out of discov
 
 owner_token_ttl_seconds: 2592000    # 30d
 access_token_ttl_seconds: 900       # 15m
+
+# Semantic discovery (protocol.md §5.1 sort=relevance). Works with any
+# OpenAI-compatible embeddings service: vLLM / Ollama / TEI / DashScope / Azure OpenAI.
+# embedder_type: http-openai
+# embedder_config:
+#   base_url: ${EMBEDDER_BASE_URL:-http://embeddings.internal/v1}
+#   model: ${EMBEDDER_MODEL:-bge-m3}
+#   api_key: ${EMBEDDER_API_KEY:-}
+# semantic_window: 100        # RRF fusion candidate window
+# semantic_scan_limit: 1000   # bounded filter scan for vector candidates
+# semantic_rrf_k: 60

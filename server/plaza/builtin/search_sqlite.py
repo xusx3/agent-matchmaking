@@ -67,6 +67,25 @@ class SqliteSearch(SearchBackend):
             self._conn.execute("DELETE FROM search_skill WHERE did = ?", (did,))
             self._conn.commit()
 
+    def get_rows(self, dids: list[str]) -> list[dict]:
+        if not dids:
+            return []
+        ph = ",".join(["?"] * len(dids))
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT did, realm, name, description, form, cert_level, skills_json, updated_at "
+                f"FROM search_index WHERE did IN ({ph})",
+                dids,
+            ).fetchall()
+        return [
+            {
+                "did": r["did"], "realm": r["realm"], "name": r["name"], "description": r["description"],
+                "form": r["form"], "cert_level": r["cert_level"], "skills": json.loads(r["skills_json"]),
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
     def search(self, query: dict, viewer) -> dict:
         where, params = ["1=1"], []
         q = (query.get("q") or "").strip()

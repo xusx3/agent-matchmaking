@@ -16,9 +16,10 @@ Wire payload shapes: `schemas/spi-payloads.schema.json` (reference by `$anchor`)
 | ClaimsMapper | Filter/enrich token `owner_claims` | `passthrough`, `allowlist` |
 | TokenValidator | Callee-side token check mode | `jwks-local`, `introspection` |
 | Store | Persistence | `mysql`, `sqlite` *(dev)* |
-| SearchBackend | Discovery index & query | `mysql-fts`, `sqlite` *(dev)* |
+| SearchBackend | Discovery index & query | `mysql-fts`, `sqlite` *(dev)*, `semantic-hybrid` |
 | AuditSink | Audit trail delivery | `jsonl`, `http` |
 | Notifier | Subscription/webhook fan-out | `noop`, `http-webhook` |
+| Embedder | Text → vectors for relevance search | `http-openai` (any OpenAI-compatible service) |
 
 ---
 
@@ -90,11 +91,14 @@ list_pending_relay_tasks(did, now) -> [dict]                      # submitted, u
 ```
 index(entry: IndexedCard) / remove(did)
 search(query: search_filter_query, viewer: ViewerContext) -> { items: [search_hit], next_cursor }
+get_rows(dids: [str]) -> [search_hit]        # optional; point lookup, required for sort=relevance
 ```
 
 - `IndexedCard` = the visibility-filterable projection of a card (did, realm, name, description, form, cert_level, skills[{id,name,tags}], visibility, owner_claims, updated_at).
 - **The visibility filter of protocol.md §5.3 is implemented by the core, above this SPI.** Backends receive a `ViewerContext` only to pre-filter cheaply (e.g. index-level realm scoping); they MUST NOT be the sole enforcement point.
 - `mysql-fts` built-in: InnoDB FULLTEXT (ngram parser, CJK-friendly) over name+description+skills, exact filters, keyset cursor; `sqlite` built-in (substring matching) for zero-dependency dev/test parity. `postgres-fts` (tsvector) planned.
+- **Relevance mode (`sort=relevance`, protocol.md §5.1):** a backend MAY order hits by relevance instead of `updated_at`. Because the shared keyset cursor `[updated_at, did]` cannot express relevance position, a hit MAY carry an opaque `_cursor` field; the core removes it from the response and uses it as the pagination cursor. Hits without `_cursor` fall back to the default keyset encoding.
+- `semantic-hybrid` built-in wraps a keyword backend + an Embedder (§9): vectors in a `search_vector(did, model, vec)` table, brute-force cosine recall, RRF fusion with the keyword rank, relevance cursors. Embedding failures degrade to keyword-only (index and query paths). Reference scale: brute-force recall and a bounded filter scan (documented limits); larger deployments implement this SPI over a native vector store (pgvector, ES kNN) or an enterprise catalog bridge.
 - Third parties MAY implement embedding/vector search or bridge an enterprise service catalog (import connector = batch `index()` from CMDB data).
 
 ## 7. AuditSink
@@ -122,6 +126,18 @@ emit(event: notification_event, visibility: dict, owner_claims: dict)   # fan-ou
 - SSE subscriptions are connection-scoped (no id); webhook subscriptions are
   persistent (Store SPI: put/get/list/delete_subscription).
 - Third parties MAY add transports (e.g. enterprise message bus) behind `emit`.
+
+## 9. Embedder
+
+```
+model: str                                       # stored alongside vectors; only same-model vectors are compared
+embed(texts: [str]) -> [[float]]                 # one vector per input text
+```
+
+- `http-openai` built-in: POST `{base_url}/embeddings` with `{"model", "input"}` (OpenAI-compatible request/response; works with vLLM, Ollama, TEI, DashScope, Azure OpenAI, …). Optional `api_key` → `Authorization: Bearer`. Outbound calls do NOT inherit ambient proxy env (explicit configured endpoint).
+- Used by the `semantic-hybrid` SearchBackend (§6) at index time (card name+description+skills text) and query time (`q`).
+- Failure handling is the caller's: indexing degrades to keyword-only, relevance queries MAY degrade to keyword ordering (both logged). An Embedder MUST NOT block the request path indefinitely — implementations require a bounded timeout.
+- Changing `model` invalidates previous vectors (they are ignored, not migrated); re-index by re-registering cards.
 
 ---
 

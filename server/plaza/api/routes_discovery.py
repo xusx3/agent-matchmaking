@@ -64,6 +64,7 @@ async def search_agents(
     form: list[str] | None = Query(None),
     realm: list[str] | None = Query(None),
     min_cert_level: str | None = None,
+    sort: str | None = None,
     cursor: str | None = None,
     limit: int = 20,
 ):
@@ -76,11 +77,19 @@ async def search_agents(
         raise PlazaError("invalid_query", f"min_cert_level must be one of {CERT_ORDER}")
     if form and not set(form) <= _FORMS:
         raise PlazaError("invalid_query", f"form values must be in {sorted(_FORMS)}")
+    if sort is not None and sort not in ("updated_at", "relevance"):
+        raise PlazaError("invalid_query", "sort must be 'updated_at' or 'relevance'")
+    if sort == "relevance":
+        if not (q or "").strip():
+            raise PlazaError("invalid_query", "sort=relevance requires q")
+        if not getattr(ctx.search, "semantic_enabled", False):
+            raise PlazaError("invalid_query", "realm has no embedder configured; sort=relevance unsupported")
 
     viewer = _discovery_viewer(ctx, request)
     query = {"limit": limit}
     for key, val in (("q", q), ("skill", skill), ("tag", tag), ("form", form),
-                     ("realm", realm), ("min_cert_level", min_cert_level), ("cursor", cursor)):
+                     ("realm", realm), ("min_cert_level", min_cert_level),
+                     ("sort", sort), ("cursor", cursor)):
         if val is not None:
             query[key] = val
 

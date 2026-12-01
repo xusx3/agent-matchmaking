@@ -36,6 +36,11 @@ class ServerConfig:
     schemas_dir: Path | None = None  # default: <repo>/spec/schemas
 
     search_type: str | None = None  # sqlite | mysql; None = follow store_type
+    embedder_type: str | None = None  # "http-openai"; None = semantic search disabled
+    embedder_config: dict = field(default_factory=dict)  # base_url, model, api_key?, timeout?
+    semantic_window: int = 100  # vector/keyword candidate window for relevance fusion
+    semantic_scan_limit: int = 1000  # bounded filter scan for vector candidates
+    semantic_rrf_k: int = 60
     audit_type: str = "none"  # none | jsonl | in-memory
     audit_path: str | None = None  # jsonl file; None = stdout
 
@@ -77,6 +82,8 @@ class ServerConfig:
             store_path=os.environ.get("PLAZA_STORE_PATH", ":memory:"),
             store_config=json.loads(os.environ.get("PLAZA_STORE_CONFIG", "{}")),
             search_type=os.environ.get("PLAZA_SEARCH_TYPE") or None,
+            embedder_type=os.environ.get("PLAZA_EMBEDDER_TYPE") or None,
+            embedder_config=json.loads(os.environ.get("PLAZA_EMBEDDER_CONFIG", "{}")),
             audit_type=os.environ.get("PLAZA_AUDIT_TYPE", "none"),
             audit_path=os.environ.get("PLAZA_AUDIT_PATH") or None,
             schemas_dir=Path(os.environ["PLAZA_SCHEMAS_DIR"]) if os.environ.get("PLAZA_SCHEMAS_DIR") else None,

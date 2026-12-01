@@ -109,6 +109,25 @@ class MysqlSearch(SearchBackend):
             cur.execute("DELETE FROM search_skill WHERE did = %s", (did,))
             self._sync_fts(cur)
 
+    def get_rows(self, dids: list[str]) -> list[dict]:
+        if not dids:
+            return []
+        ph = ",".join(["%s"] * len(dids))
+        with self._lock, self._cur() as cur:
+            cur.execute(
+                f"SELECT did, realm, name, description, form, cert_level, skills_json, updated_at "
+                f"FROM search_index WHERE did IN ({ph})",
+                dids,
+            )
+            rows = cur.fetchall()
+        return [
+            {
+                "did": r[0], "realm": r[1], "name": r[2], "description": r[3],
+                "form": r[4], "cert_level": r[5], "skills": json.loads(r[6]), "updated_at": r[7],
+            }
+            for r in rows
+        ]
+
     def search(self, query: dict, viewer) -> dict:
         # No viewer pre-filtering here: the core (core/discovery.run_search) is the
         # sole enforcement point for protocol.md §5.3.

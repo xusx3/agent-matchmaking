@@ -110,6 +110,7 @@
         "form": { "type": "array", "items": { "enum": ["service", "cli", "im-bot", "virtual-employee"] } },
         "realm": { "type": "array", "items": { "type": "string", "maxLength": 253 } },
         "min_cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
+        "sort": { "enum": ["updated_at", "relevance"], "default": "updated_at" },
         "cursor": { "type": "string", "maxLength": 512 },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
       }

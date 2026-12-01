@@ -55,7 +55,9 @@ def run_search(backend, store, config, query: dict, viewer: ViewerCtx | None, no
         page = backend.search({**query, "cursor": cursor, "limit": limit}, viewer)
         candidates = page["items"]
         for hit in candidates:
-            cursor = encode_cursor(hit["updated_at"], hit["did"])
+            hit = dict(hit)
+            opaque = hit.pop("_cursor", None)
+            cursor = opaque if opaque is not None else encode_cursor(hit["updated_at"], hit["did"])
             record = store.get_card(hit["did"])
             if record is None or record.revoked or record.is_expired(now):
                 continue

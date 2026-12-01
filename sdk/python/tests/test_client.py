@@ -85,3 +85,33 @@ def test_register_requires_if_match_on_update(env):
     with pytest.raises(PlazaError) as ei:
         other.register(dict(card, version="2.0.0"))
     assert ei.value.status == 409
+
+
+def test_semantic_relevance_search():
+    from plaza.builtin.search_semantic import SemanticSearchBackend
+    from plaza.builtin.search_sqlite import SqliteSearch
+    from plaza.spi.embedder import Embedder
+
+    class FakeEmbedder(Embedder):
+        model = "fake-v1"
+
+        def embed(self, texts):
+            return [[float(t.count("翻译") + t.lower().count("translation"))] for t in texts]
+
+    hybrid = SemanticSearchBackend(
+        SqliteSearch(), FakeEmbedder(), {"type": "sqlite", "path": ":memory:"})
+    config = ServerConfig(realm_id=REALM, realm_key_seed=bytes(range(32)),
+                          verifiers={"email-otp": {"type": "email-otp"}})
+    app = create_app(config, mail_sender=InMemoryMailSender(), search=hybrid)
+    http = TestClient(app)
+    try:
+        caller, card = make_client(http, "中英翻译官")
+        caller.register(card)
+        did = card["plaza"]["did"]
+
+        assert caller.search(q="translation")["items"] == []  # keyword path misses
+        hits = caller.search(q="translation", sort="relevance")["items"]
+        assert [h["did"] for h in hits] == [did]
+        assert "_cursor" not in hits[0]
+    finally:
+        hybrid.close()
