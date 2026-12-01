@@ -88,7 +88,8 @@ class OidcVerifier(IdentityVerifier):
             if not jwks_url:
                 raise ValueError("OidcVerifier requires jwks_url or jwks_fetcher")
             def jwks_fetcher() -> dict:
-                resp = httpx.get(jwks_url, timeout=10)
+                # explicit configured endpoint; do not inherit ambient proxy env
+                resp = httpx.get(jwks_url, timeout=10, trust_env=False)
                 resp.raise_for_status()
                 return resp.json()
         self._issuer = issuer.rstrip("/")

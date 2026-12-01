@@ -16,7 +16,7 @@ class HttpWebhookEvaluator(PolicyEvaluator):
         endpoint = intake["policy_endpoint"]
         timeout_ms = intake.get("timeout_ms", self._default_timeout_ms)
         try:
-            with httpx.Client(transport=self._transport, timeout=timeout_ms / 1000) as client:
+            with httpx.Client(transport=self._transport, timeout=timeout_ms / 1000, trust_env=False) as client:
                 resp = client.post(endpoint, json=request)
                 resp.raise_for_status()
                 data = resp.json()
