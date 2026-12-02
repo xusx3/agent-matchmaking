@@ -1,8 +1,8 @@
-# Demo realm with the relay gateway enabled (run: python -m plaza realm.yaml)
-realm_id: demo.plaza.local
-realm_key_seed: ${PLAZA_REALM_KEY_SEED_HEX:-0000000000000000000000000000000000000000000000000000000000000000}
+# Demo realm with the relay gateway enabled (run: python -m matchmaking realm.yaml)
+realm_id: demo.matchmaking.local
+realm_key_seed: ${MATCHMAKING_REALM_KEY_SEED_HEX:-0000000000000000000000000000000000000000000000000000000000000000}
 store_type: sqlite
-store_path: ${PLAZA_STORE_PATH:-./realm.sqlite3}
+store_path: ${MATCHMAKING_STORE_PATH:-./realm.sqlite3}
 relay_enabled: true
 verifiers:
   email-otp:

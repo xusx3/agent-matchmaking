@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:agentplaza:schema:agent-card:0.1",
-  "title": "Agent Plaza Agent Card (plaza/0.1)",
-  "description": "Superset of the A2A Agent Card with Plaza identity, ownership, visibility, intake and MCP extension fields. The 'signature' member is a detached JWS (EdDSA) over the JCS (RFC 8785) canonicalization of this document with the 'signature' member removed.",
+  "$id": "urn:agentmatchmaking:schema:agent-card:0.1",
+  "title": "Agent Matchmaking Agent Card (matchmaking/0.1)",
+  "description": "Superset of the A2A Agent Card with Matchmaking identity, ownership, visibility, intake and MCP extension fields. The 'signature' member is a detached JWS (EdDSA) over the JCS (RFC 8785) canonicalization of this document with the 'signature' member removed.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["spec_version", "name", "description", "url", "version", "skills", "plaza", "signature"],
+  "required": ["spec_version", "name", "description", "url", "version", "skills", "matchmaking", "signature"],
   "properties": {
-    "spec_version": { "const": "plaza/0.1" },
+    "spec_version": { "const": "matchmaking/0.1" },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "description": { "type": "string", "minLength": 1, "maxLength": 4096 },
     "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
@@ -36,7 +36,7 @@
       "items": { "$ref": "#/$defs/skill" }
     },
     "securitySchemes": { "type": "object", "additionalProperties": true },
-    "plaza": { "$ref": "#/$defs/plaza" },
+    "matchmaking": { "$ref": "#/$defs/matchmaking" },
     "signature": {
       "type": "string",
       "description": "Detached JWS compact serialization: b64url(header) '..' b64url(signature). The payload segment is empty; verifiers reconstruct it per protocol.md §3.",
@@ -72,7 +72,7 @@
         "x": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
       }
     },
-    "plaza": {
+    "matchmaking": {
       "type": "object",
       "additionalProperties": false,
       "required": ["did", "public_key", "form", "endpoint_mode", "owner", "cert_level", "visibility", "intake", "ttl_seconds"],
@@ -84,14 +84,14 @@
         "owner": { "$ref": "#/$defs/owner" },
         "cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
         "visibility": { "$ref": "#/$defs/visibility" },
-        "intake": { "$ref": "urn:agentplaza:schema:intake-policy:0.1" },
+        "intake": { "$ref": "urn:agentmatchmaking:schema:intake-policy:0.1" },
         "mcp": { "$ref": "#/$defs/mcp" },
         "ttl_seconds": { "type": "integer", "minimum": 3600, "maximum": 2592000 }
       }
     },
     "did": {
       "type": "string",
-      "pattern": "^did:plaza:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+:[0-9a-f]{20}$"
+      "pattern": "^did:matchmaking:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+:[0-9a-f]{20}$"
     },
     "owner": {
       "type": "object",

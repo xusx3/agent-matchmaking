@@ -12,9 +12,9 @@ import httpx
 import pytest
 import uvicorn
 
-from plaza.api.app import create_app
-from plaza.builtin.audit_sinks import InMemoryAuditSink
-from plaza.core.jwt import make_client_assertion
+from matchmaking.api.app import create_app
+from matchmaking.builtin.audit_sinks import InMemoryAuditSink
+from matchmaking.core.jwt import make_client_assertion
 from tests.helpers import REALM_URI, get_token, make_agent, realm_config, register
 
 
@@ -70,7 +70,7 @@ def sse_collector(base, token, out, stop):
 
 
 def wait_sse_attached(env, n=1):
-    hub = env.app.state.plaza.notifier
+    hub = env.app.state.matchmaking.notifier
     assert wait_for(lambda: len(hub._sse) >= n), "SSE connection not attached"
     time.sleep(0.1)
 
@@ -117,7 +117,7 @@ class WebhookReceiver:
 def viewer_token(e, name="subscriber"):
     sk, card = make_agent(name=name)
     register(e.http, card)
-    return get_token(e.http, sk, card, REALM_URI, "plaza:discover").json()["access_token"], card
+    return get_token(e.http, sk, card, REALM_URI, "matchmaking:discover").json()["access_token"], card
 
 
 def test_sse_anonymous_public_only(env):
@@ -129,9 +129,9 @@ def test_sse_anonymous_public_only(env):
     register(env.http, pub)
     _, hidden = make_agent(name="sse-hidden", visibility={"mode": "authenticated"})
     register(env.http, hidden)
-    assert wait_for(lambda: any(x["did"] == pub["plaza"]["did"] for x in out))
+    assert wait_for(lambda: any(x["did"] == pub["matchmaking"]["did"] for x in out))
     time.sleep(0.5)
-    assert not any(x["did"] == hidden["plaza"]["did"] for x in out)  # existence must not leak
+    assert not any(x["did"] == hidden["matchmaking"]["did"] for x in out)  # existence must not leak
     stop.set()
     t.join(3)
 
@@ -144,7 +144,7 @@ def test_sse_viewer_sees_authenticated(env):
     wait_sse_attached(env)
     _, hidden = make_agent(name="sse-auth", visibility={"mode": "authenticated"})
     register(env.http, hidden)
-    assert wait_for(lambda: any(x["did"] == hidden["plaza"]["did"] and x["event"] == "agent_registered" for x in out))
+    assert wait_for(lambda: any(x["did"] == hidden["matchmaking"]["did"] and x["event"] == "agent_registered" for x in out))
     stop.set()
     t.join(3)
 
@@ -174,7 +174,7 @@ def test_sse_event_filter(env):
     register(env.http, card2)
     sk, card3 = make_agent(name="to-revoke")
     register(env.http, card3)
-    did3 = card3["plaza"]["did"]
+    did3 = card3["matchmaking"]["did"]
     env.http.delete(f"/v1/agents/{did3}", headers={"X-Client-Assertion": make_client_assertion(did3, REALM_URI, sk)})
     assert wait_for(lambda: any(x["did"] == did3 and x["event"] == "agent_revoked" for x in out2))
     assert not any(x["event"] == "agent_registered" for x in out2)
@@ -195,10 +195,10 @@ def test_webhook_hmac_delivery_and_retry(env):
         ok = [r for r in receiver.received if r[0] == "ok"][0]
         headers, body = ok[1], ok[2]
         event = json.loads(body)
-        assert event["did"] == target["plaza"]["did"] and event["event"] == "agent_registered"
-        ts = headers["X-Plaza-Timestamp"]
+        assert event["did"] == target["matchmaking"]["did"] and event["event"] == "agent_registered"
+        ts = headers["X-Matchmaking-Timestamp"]
         expected = hmac.new(sub["secret"].encode(), f"{ts}.{body.decode()}".encode(), hashlib.sha256).hexdigest()
-        assert headers["X-Plaza-Signature"] == f"v1={expected}"
+        assert headers["X-Matchmaking-Signature"] == f"v1={expected}"
         assert sum(1 for r in receiver.received if r[0] == "fail") == 2
     finally:
         receiver.stop()
@@ -214,11 +214,11 @@ def test_webhook_visibility_filter(env):
         _, other = make_agent(name="sub-b")
         register(env.http, other)
         _, target = make_agent(name="private-target",
-                               visibility={"mode": "allowlist", "allow": {"dids": [other["plaza"]["did"]]}},
+                               visibility={"mode": "allowlist", "allow": {"dids": [other["matchmaking"]["did"]]}},
                                intake={"mode": "local", "default": "allow", "rules": []})
         register(env.http, target)
         time.sleep(1.0)
-        assert not any(json.loads(r[2])["did"] == target["plaza"]["did"]
+        assert not any(json.loads(r[2])["did"] == target["matchmaking"]["did"]
                        for r in receiver.received if r[0] == "ok")
     finally:
         receiver.stop()
@@ -250,9 +250,9 @@ def test_sweeper_expired_event_and_audit():
         wait_sse_attached(e)
         _, card = make_agent(name="expiring")
         register(e.http, card)
-        did = card["plaza"]["did"]
-        ctx = e.app.state.plaza
-        old = int(time.time()) - card["plaza"]["ttl_seconds"] - 10
+        did = card["matchmaking"]["did"]
+        ctx = e.app.state.matchmaking
+        old = int(time.time()) - card["matchmaking"]["ttl_seconds"] - 10
         ctx.store._conn.execute("UPDATE agents SET registered_at = ?, last_heartbeat = ? WHERE did = ?", (old, old, did))
         ctx.store._conn.commit()
         assert wait_for(lambda: any(x["did"] == did and x["event"] == "agent_expired" for x in out))

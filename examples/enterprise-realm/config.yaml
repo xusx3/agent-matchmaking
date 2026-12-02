@@ -1,17 +1,17 @@
-# Enterprise realm example — an internally deployed Agent Plaza realm that
+# Enterprise realm example — an internally deployed Agent Matchmaking realm that
 # authenticates agent owners through the company IdP (Keycloak in this example).
 #
 # ${VAR} / ${VAR:-default} placeholders are resolved from the environment at load time.
 
-realm_id: ${PLAZA_REALM_ID:-plaza.acme.example}
+realm_id: ${MATCHMAKING_REALM_ID:-matchmaking.acme.example}
 
 # 32-byte hex Ed25519 seed for the realm signing key. Generate once and keep it
 # in your secret manager; losing it invalidates all issued tokens/attestations.
 #   python -c "import secrets; print(secrets.token_hex(32))"
-realm_key_seed: ${PLAZA_REALM_KEY_SEED_HEX}
+realm_key_seed: ${MATCHMAKING_REALM_KEY_SEED_HEX}
 
 store_type: sqlite
-store_path: ${PLAZA_STORE_PATH:-/var/lib/plaza/realm.sqlite3}
+store_path: ${MATCHMAKING_STORE_PATH:-/var/lib/matchmaking/realm.sqlite3}
 
 # Owner identity verification methods offered at POST /v1/agents/{did}/verification-challenge.
 verifiers:
@@ -19,7 +19,7 @@ verifiers:
     type: oidc
     config:
       issuer: ${SSO_ISSUER:-https://sso.acme.example/realms/agents}
-      client_id: ${SSO_CLIENT_ID:-plaza-realm}
+      client_id: ${SSO_CLIENT_ID:-matchmaking-realm}
       # Keycloak-style endpoints are derived from the issuer; override for other IdPs.
       jwks_url: ${SSO_JWKS_URL:-https://sso.acme.example/realms/agents/protocol/openid-connect/certs}
       claims_keys: [sub, groups, email, department]

@@ -12,13 +12,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from plaza.api.app import create_app
-from plaza.builtin.embedder_http import HttpEmbedder
-from plaza.builtin.mail_senders import InMemoryMailSender
-from plaza.builtin.search_semantic import SemanticSearchBackend
-from plaza.builtin.search_sqlite import SqliteSearch
-from plaza.spi.embedder import Embedder
-from plaza.spi.search import IndexedCard
+from matchmaking.api.app import create_app
+from matchmaking.builtin.embedder_http import HttpEmbedder
+from matchmaking.builtin.mail_senders import InMemoryMailSender
+from matchmaking.builtin.search_semantic import SemanticSearchBackend
+from matchmaking.builtin.search_sqlite import SqliteSearch
+from matchmaking.spi.embedder import Embedder
+from matchmaking.spi.search import IndexedCard
 from tests.helpers import (
     REALM, REALM_URI, get_token, make_agent, mysql_params, mysql_reachable,
     realm_config, register, truncate_mysql,
@@ -48,7 +48,7 @@ class FakeEmbedder(Embedder):
 
 def entry(name, description="desc", skills=None, form="service", cert="L0", updated_at=1000, did=None):
     return IndexedCard(
-        did=did or f"did:plaza:{REALM}:{uuid.uuid4().hex[:20]}",
+        did=did or f"did:matchmaking:{REALM}:{uuid.uuid4().hex[:20]}",
         realm=REALM, name=name, description=description, form=form, cert_level=cert,
         skills=skills or [{"id": "general", "name": "General"}],
         visibility={"mode": "public"}, owner_claims={"sub": "t@example.test"},
@@ -73,7 +73,7 @@ def hybrid(request):
         if not mysql_reachable():
             pytest.skip("MySQL not reachable")
         truncate_mysql()
-        from plaza.builtin.search_mysql import MysqlSearch
+        from matchmaking.builtin.search_mysql import MysqlSearch
 
         kw = MysqlSearch(**mysql_params())
         db = {"type": "mysql", **mysql_params()}
@@ -206,7 +206,7 @@ def test_api_relevance_hit_and_no_cursor_leak(api_env):
     client, _, _ = api_env
     _, card = make_agent(name="中英互译官")
     register(client, card)
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
 
     plain = client.get("/v1/agents", params={"q": "translation service"}).json()
     assert did not in [h["did"] for h in plain["items"]]
@@ -234,14 +234,14 @@ def test_api_relevance_visibility_enforced(api_env):
     client, _, _ = api_env
     _, hidden = make_agent(name="内部翻译服务", visibility={"mode": "authenticated"})
     register(client, hidden)
-    hidden_did = hidden["plaza"]["did"]
+    hidden_did = hidden["matchmaking"]["did"]
 
     anon = client.get("/v1/agents", params={"q": "translation", "sort": "relevance"}).json()
     assert hidden_did not in [h["did"] for h in anon["items"]]
 
     sk, viewer_agent = make_agent(name="viewer")
     register(client, viewer_agent)
-    token = get_token(client, sk, viewer_agent, REALM_URI, "plaza:discover").json()["access_token"]
+    token = get_token(client, sk, viewer_agent, REALM_URI, "matchmaking:discover").json()["access_token"]
     auth = client.get(
         "/v1/agents", params={"q": "translation", "sort": "relevance"},
         headers={"Authorization": f"Bearer {token}"},
@@ -255,7 +255,7 @@ def test_api_relevance_pagination_through_run_search(api_env):
     for i in range(3):
         _, card = make_agent(name=f"翻译节点{i}")
         register(client, card)
-        registered.append(card["plaza"]["did"])
+        registered.append(card["matchmaking"]["did"])
 
     seen, cursor = [], None
     for _ in range(3):
@@ -275,7 +275,7 @@ def test_app_wiring_wraps_search_when_embedder_configured():
         embedder_config={"base_url": "http://127.0.0.1:9", "model": "m"},
     )
     app = create_app(config)
-    ctx = app.state.plaza
+    ctx = app.state.matchmaking
     assert isinstance(ctx.search, SemanticSearchBackend)
     assert ctx.search.semantic_enabled
     ctx.search.close()

@@ -10,13 +10,13 @@ import httpx
 import pytest
 import uvicorn
 
-from plaza.api.app import create_app
-from plaza.builtin.mail_senders import InMemoryMailSender
-from plaza.config import ServerConfig
-from plaza_daemon import CliDaemon
-from plaza_sdk import AgentIdentity, PlazaClient, build_card, send_message
+from matchmaking.api.app import create_app
+from matchmaking.builtin.mail_senders import InMemoryMailSender
+from matchmaking.config import ServerConfig
+from matchmaking_daemon import CliDaemon
+from matchmaking_sdk import AgentIdentity, MatchmakingClient, build_card, send_message
 
-REALM = "daemon.plaza.local"
+REALM = "daemon.matchmaking.local"
 ALLOW_SAME_REALM = {"mode": "local", "default": "deny",
                     "rules": [{"effect": "allow", "caller": {"same_realm": True}, "skills": ["*"]}]}
 TRANSLATE_SCRIPT = (
@@ -66,7 +66,7 @@ def daemon_config(base, tmp_path, command=None):
 
 def make_caller(base, http):
     identity = AgentIdentity.generate()
-    client = PlazaClient(base, identity, http=http)
+    client = MatchmakingClient(base, identity, http=http)
     card = build_card(identity, REALM, "caller", "https://caller.test/a2a",
                       [{"id": "orchestrate", "name": "Orchestrate"}])
     client.register(card)

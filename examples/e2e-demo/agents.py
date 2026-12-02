@@ -4,9 +4,9 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from plaza_sdk import A2AGuard, TokenError, TokenValidator
+from matchmaking_sdk import A2AGuard, TokenError, TokenValidator
 
-_ZH_EN = {"你好": "hello", "世界": "world", "智能体": "agent", "广场": "plaza"}
+_ZH_EN = {"你好": "hello", "世界": "world", "智能体": "agent", "撮合": "matchmaking"}
 
 
 def translate(text: str) -> str:

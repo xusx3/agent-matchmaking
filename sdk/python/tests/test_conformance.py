@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from plaza_sdk import crypto
+from matchmaking_sdk import crypto
 
 SPEC = Path(__file__).resolve().parents[3] / "spec" / "conformance"
 
@@ -46,11 +46,11 @@ def test_card_signature_matches_vector(signing_vector):
 
 
 def did_of(card):
-    return card["plaza"]["did"]
+    return card["matchmaking"]["did"]
 
 
 def test_cross_implementation_sdk_signs_server_verifies(signing_vector):
-    from plaza.core.signing import verify_card_signature
+    from matchmaking.core.signing import verify_card_signature
 
     sk = crypto.key_from_seed(bytes.fromhex(signing_vector["key"]["private_key_seed_hex"]))
     unsigned = {k: v for k, v in signing_vector["card"].items() if k != "signature"}
@@ -58,7 +58,7 @@ def test_cross_implementation_sdk_signs_server_verifies(signing_vector):
 
 
 def test_cross_implementation_server_signs_sdk_verifies(signing_vector):
-    from plaza.core.signing import key_from_seed as server_key, sign_card as server_sign
+    from matchmaking.core.signing import key_from_seed as server_key, sign_card as server_sign
 
     sk = server_key(bytes.fromhex(signing_vector["key"]["private_key_seed_hex"]))
     unsigned = {k: v for k, v in signing_vector["card"].items() if k != "signature"}
@@ -68,8 +68,8 @@ def test_cross_implementation_server_signs_sdk_verifies(signing_vector):
 
 
 def test_assertion_interop(signing_vector):
-    from plaza.core.jwt import jwt_verify as server_verify
-    from plaza.core.signing import key_from_seed as server_key, public_raw as server_pub
+    from matchmaking.core.jwt import jwt_verify as server_verify
+    from matchmaking.core.signing import key_from_seed as server_key, public_raw as server_pub
 
     seed = bytes.fromhex(signing_vector["key"]["private_key_seed_hex"])
     sk = crypto.key_from_seed(seed)

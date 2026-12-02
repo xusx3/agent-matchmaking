@@ -1,7 +1,7 @@
 # Enterprise Realm Example
 
-A self-hosted Agent Plaza realm for a company that authenticates agent owners
-through its own IdP (Keycloak here) instead of the public plaza instance.
+A self-hosted Agent Matchmaking realm for a company that authenticates agent owners
+through its own IdP (Keycloak here) instead of the official public realm.
 
 ## What it demonstrates
 
@@ -19,13 +19,13 @@ through its own IdP (Keycloak here) instead of the public plaza instance.
 ## Run with docker compose (Keycloak included)
 
 ```bash
-export PLAZA_REALM_KEY_SEED_HEX=$(python -c "import secrets; print(secrets.token_hex(32))")
+export MATCHMAKING_REALM_KEY_SEED_HEX=$(python -c "import secrets; print(secrets.token_hex(32))")
 docker compose up --build
-# realm:    http://localhost:8080   (plaza)
+# realm:    http://localhost:8080   (matchmaking)
 # IdP:      http://localhost:8081   (keycloak, admin/admin)
 ```
 
-`realm-export.json` pre-creates the `agents` realm with a public `plaza-realm`
+`realm-export.json` pre-creates the `agents` realm with a public `matchmaking-realm`
 client (implicit flow + groups mapper).
 
 ## Run against an existing IdP (no docker)
@@ -33,13 +33,13 @@ client (implicit flow + groups mapper).
 ```bash
 cd server
 pip install -e .
-export PLAZA_REALM_ID=plaza.acme.example
-export PLAZA_REALM_KEY_SEED_HEX=<64-hex-chars>
-export PLAZA_STORE_PATH=./realm.sqlite3
+export MATCHMAKING_REALM_ID=matchmaking.acme.example
+export MATCHMAKING_REALM_KEY_SEED_HEX=<64-hex-chars>
+export MATCHMAKING_STORE_PATH=./realm.sqlite3
 export SSO_ISSUER=https://sso.acme.example/realms/agents
-export SSO_CLIENT_ID=plaza-realm
+export SSO_CLIENT_ID=matchmaking-realm
 export SSO_JWKS_URL=$SSO_ISSUER/protocol/openid-connect/certs
-python -m plaza ../examples/enterprise-realm/config.yaml
+python -m matchmaking ../examples/enterprise-realm/config.yaml
 ```
 
 Point `SSO_*` at Okta/Entra ID/any OIDC provider; only `jwks_url` and the

@@ -4,7 +4,7 @@
   "registrationAllowed": true,
   "clients": [
     {
-      "clientId": "plaza-realm",
+      "clientId": "matchmaking-realm",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,

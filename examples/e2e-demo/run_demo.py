@@ -4,7 +4,7 @@
   python run_demo.py --sso      # enterprise config (OIDC SSO against a local fake IdP)
   python run_demo.py --mysql    # persist the realm in MySQL instead of SQLite
 
-Everything runs over real HTTP on localhost: one plaza realm server, two
+Everything runs over real HTTP on localhost: one matchmaking realm server, two
 direct-mode agents with SDK-guarded A2A endpoints, and one caller CLI agent.
 """
 import argparse
@@ -28,15 +28,15 @@ import uvicorn
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from plaza.api.app import create_app
-from plaza.builtin.mail_senders import InMemoryMailSender
-from plaza.config import ServerConfig
-from plaza_sdk import AgentIdentity, PlazaClient, RelayConnection, build_card, send_message, text_result
+from matchmaking.api.app import create_app
+from matchmaking.builtin.mail_senders import InMemoryMailSender
+from matchmaking.config import ServerConfig
+from matchmaking_sdk import AgentIdentity, MatchmakingClient, RelayConnection, build_card, send_message, text_result
 
 from agents import build_agent_app, summarize, translate
 
-REALM = "demo.plaza.local"
-CLIENT_ID = "plaza-demo"
+REALM = "demo.matchmaking.local"
+CLIENT_ID = "matchmaking-demo"
 INTAKE = {"mode": "local", "default": "deny", "rules": [
     {"effect": "allow", "caller": {"same_realm": True, "min_cert_level": "L1"}, "skills": ["*"]},
 ]}
@@ -122,7 +122,7 @@ class FakeIdP:
         self.httpd.shutdown()
 
 
-def verify_owner(client: PlazaClient, mode: str, mail: InMemoryMailSender, email: str, http: httpx.Client):
+def verify_owner(client: MatchmakingClient, mode: str, mail: InMemoryMailSender, email: str, http: httpx.Client):
     if mode in ("public", "relay"):
         ch = client.verification_challenge("email-otp", {"email": email})
         code = re.search(r"\b(\d{6})\b", mail.outbox[-1][2]).group(1)
@@ -147,7 +147,7 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
     store_kw = {}
     if use_mysql:
         store_kw = dict(store_type="mysql", store_config={
-            "host": "127.0.0.1", "port": 3306, "user": "root", "password": "123456", "database": "plaza"})
+            "host": "127.0.0.1", "port": 3306, "user": "root", "password": "123456", "database": "matchmaking"})
 
     if mode == "enterprise":
         idp = FakeIdP(free_port())
@@ -179,7 +179,7 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         clients, dids = {}, {}
         for name, form, skills, owner in specs:
             identity = AgentIdentity.generate()
-            client = PlazaClient(base, identity, http=http)
+            client = MatchmakingClient(base, identity, http=http)
             if name == "translator" and relay:
                 did = identity.did(REALM)
                 url = f"{base}/v1/relay/{did}/a2a"
@@ -191,7 +191,7 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
                 card = build_card(identity, REALM, name, url, skills, form=form,
                                   owner_sub=owner, intake=INTAKE if form == "service" else None)
             out = client.register(card)
-            clients[name], dids[name] = client, card["plaza"]["did"]
+            clients[name], dids[name] = client, card["matchmaking"]["did"]
             log(f"[register] {name} → {out['did']} ({out['cert_level']})")
 
         # 2. owner verification (email-otp or corporate SSO) → L1
@@ -261,11 +261,11 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         # 5. second callee (summarize)
         hits = caller.search(token=viewer, skill="summarize")["items"]
         token = caller.access_token(dids["summarizer"], ["summarize"])
-        long_text = "agent plaza lets every kind of agent register discover and call each other safely"
+        long_text = "agent matchmaking lets every kind of agent register discover and call each other safely"
         result = send_message(f"http://127.0.0.1:{sum_port}/a2a", token, long_text, skill="summarize", http=http)
         summary = result["parts"][0]["text"]
         log(f"[a2a]    summarize(...) → '{summary}'")
-        assert summary.startswith("agent plaza lets every kind of agent") and summary.endswith("…")
+        assert summary.startswith("agent matchmaking lets every kind of agent") and summary.endswith("…")
 
         # 6. negative path: calling without a token must fail (callee guard / gateway)
         resp = http.post(tr_url, json={
@@ -277,7 +277,7 @@ def run(mode: str = "public", use_mysql: bool = False, log=print) -> dict:
         out = {"translate": text, "summary": summary, "mode": mode,
                "translator_did": dids["translator"], "caller_did": dids["caller-cli"]}
         if mode == "enterprise":
-            from plaza_sdk import crypto
+            from matchmaking_sdk import crypto
             claims = crypto.jwt_decode_unverified(token)[1]
             assert claims.get("owner_claims", {}).get("groups") == ["team-a"], claims
             out["sso_groups"] = claims["owner_claims"]["groups"]

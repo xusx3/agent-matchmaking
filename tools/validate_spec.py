@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conformance harness for the agent-plaza spec (plaza/0.1).
+"""Conformance harness for the agent-matchmaking spec (matchmaking/0.1).
 
 Checks:
   1. All JSON Schemas are valid draft 2020-12 and cross-refs resolve (URN registry).
@@ -149,16 +149,16 @@ def main() -> int:
     registry = build_registry()
     validate_schemas(registry)
 
-    card_v = validator_for("urn:agentplaza:schema:agent-card:0.1", registry)
-    policy_v = validator_for("urn:agentplaza:schema:intake-policy:0.1", registry)
+    card_v = validator_for("urn:agentmatchmaking:schema:agent-card:0.1", registry)
+    policy_v = validator_for("urn:agentmatchmaking:schema:intake-policy:0.1", registry)
 
     # ---- signing vector ----
     vec = load_json(os.path.join(CONF_DIR, "signing", "ed25519-vector-1.json"))
     card = vec["card"]
     pk_raw = bytes.fromhex(vec["key"]["public_key_raw_hex"])
 
-    derived = "did:plaza:%s:%s" % (vec["realm"], hashlib.sha256(pk_raw).hexdigest()[:20])
-    check("vector: did derivation", derived == vec["did"]["value"] == card["plaza"]["did"], derived)
+    derived = "did:matchmaking:%s:%s" % (vec["realm"], hashlib.sha256(pk_raw).hexdigest()[:20])
+    check("vector: did derivation", derived == vec["did"]["value"] == card["matchmaking"]["did"], derived)
 
     unsigned = {k: v for k, v in card.items() if k != "signature"}
     jcs = canonical_json(unsigned)

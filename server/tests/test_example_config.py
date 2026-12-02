@@ -3,18 +3,18 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from plaza.api.app import create_app
-from plaza.config import ServerConfig
+from matchmaking.api.app import create_app
+from matchmaking.config import ServerConfig
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[2] / "examples" / "enterprise-realm" / "config.yaml"
 
 
 def test_example_config_boots(tmp_path, monkeypatch):
-    monkeypatch.setenv("PLAZA_REALM_KEY_SEED_HEX", "11" * 32)
-    monkeypatch.setenv("PLAZA_STORE_PATH", str(tmp_path / "realm.sqlite3"))
+    monkeypatch.setenv("MATCHMAKING_REALM_KEY_SEED_HEX", "11" * 32)
+    monkeypatch.setenv("MATCHMAKING_STORE_PATH", str(tmp_path / "realm.sqlite3"))
 
     config = ServerConfig.from_yaml(EXAMPLE_CONFIG)
-    assert config.realm_id == "plaza.acme.example"
+    assert config.realm_id == "matchmaking.acme.example"
     assert config.realm_key_seed == bytes.fromhex("11" * 32)
     assert config.require_verified_for_listing is True
     assert config.org_claim_key == "groups"
@@ -32,10 +32,10 @@ def test_example_config_boots(tmp_path, monkeypatch):
 
 
 def test_missing_required_env_var_fails(tmp_path, monkeypatch):
-    monkeypatch.delenv("PLAZA_REALM_KEY_SEED_HEX", raising=False)
-    monkeypatch.setenv("PLAZA_STORE_PATH", str(tmp_path / "realm.sqlite3"))
+    monkeypatch.delenv("MATCHMAKING_REALM_KEY_SEED_HEX", raising=False)
+    monkeypatch.setenv("MATCHMAKING_STORE_PATH", str(tmp_path / "realm.sqlite3"))
     try:
         ServerConfig.from_yaml(EXAMPLE_CONFIG)
         raise AssertionError("expected ValueError for missing env var")
     except ValueError as e:
-        assert "PLAZA_REALM_KEY_SEED_HEX" in str(e)
+        assert "MATCHMAKING_REALM_KEY_SEED_HEX" in str(e)

@@ -1,15 +1,15 @@
-"""PlazaClient against the reference server in-process (httpx ASGITransport)."""
+"""MatchmakingClient against the reference server in-process (httpx ASGITransport)."""
 import re
 
 import pytest
 from fastapi.testclient import TestClient
 
-from plaza.api.app import create_app
-from plaza.builtin.mail_senders import InMemoryMailSender
-from plaza.config import ServerConfig
-from plaza_sdk import AgentIdentity, PlazaClient, build_card
+from matchmaking.api.app import create_app
+from matchmaking.builtin.mail_senders import InMemoryMailSender
+from matchmaking.config import ServerConfig
+from matchmaking_sdk import AgentIdentity, MatchmakingClient, build_card
 
-REALM = "test.plaza.dev"
+REALM = "test.matchmaking.dev"
 
 
 @pytest.fixture()
@@ -24,7 +24,7 @@ def env():
 
 def make_client(http, name, **card_kw):
     identity = AgentIdentity.generate()
-    client = PlazaClient("http://plaza.test", identity, http=http)
+    client = MatchmakingClient("http://matchmaking.test", identity, http=http)
     card = build_card(identity, REALM, name, f"https://{name}.test/a2a",
                       [{"id": "translate", "name": "Translate", "tags": ["nlp"]}], **card_kw)
     return client, card
@@ -46,7 +46,7 @@ def test_register_verify_token_search_revoke(env):
     callee, callee_card = make_client(
         http, "callee", intake={"mode": "local", "default": "allow", "rules": []})
     callee.register(callee_card)
-    callee_did = callee_card["plaza"]["did"]
+    callee_did = callee_card["matchmaking"]["did"]
 
     # discovery with viewer token
     token = caller.viewer_token()
@@ -55,14 +55,14 @@ def test_register_verify_token_search_revoke(env):
 
     # access token bound to callee + skill
     access = caller.access_token(callee_did, ["translate"])
-    from plaza_sdk import crypto
+    from matchmaking_sdk import crypto
     claims = crypto.jwt_decode_unverified(access)[1]
     assert claims["aud"] == callee_did and claims["scope"] == "skill:translate"
     assert claims["cert_level"] == "L1"
 
     # single card fetch + heartbeat + update with If-Match
     fetched = caller.get_card(callee_did)
-    assert fetched["card"]["plaza"]["did"] == callee_did
+    assert fetched["card"]["matchmaking"]["did"] == callee_did
     callee.heartbeat()
     updated = dict(callee_card, version="1.1.0")
     assert callee.register(updated)["did"] == callee_did
@@ -78,19 +78,19 @@ def test_register_requires_if_match_on_update(env):
     client, card = make_client(http, "updater")
     client.register(card)
     # a second client instance without the stored hash must conflict
-    other = PlazaClient("http://plaza.test", client.identity, http=http)
-    other._did = card["plaza"]["did"]
+    other = MatchmakingClient("http://matchmaking.test", client.identity, http=http)
+    other._did = card["matchmaking"]["did"]
     other._realm_id = REALM
-    from plaza_sdk import PlazaError
-    with pytest.raises(PlazaError) as ei:
+    from matchmaking_sdk import MatchmakingError
+    with pytest.raises(MatchmakingError) as ei:
         other.register(dict(card, version="2.0.0"))
     assert ei.value.status == 409
 
 
 def test_semantic_relevance_search():
-    from plaza.builtin.search_semantic import SemanticSearchBackend
-    from plaza.builtin.search_sqlite import SqliteSearch
-    from plaza.spi.embedder import Embedder
+    from matchmaking.builtin.search_semantic import SemanticSearchBackend
+    from matchmaking.builtin.search_sqlite import SqliteSearch
+    from matchmaking.spi.embedder import Embedder
 
     class FakeEmbedder(Embedder):
         model = "fake-v1"
@@ -107,7 +107,7 @@ def test_semantic_relevance_search():
     try:
         caller, card = make_client(http, "中英翻译官")
         caller.register(card)
-        did = card["plaza"]["did"]
+        did = card["matchmaking"]["did"]
 
         assert caller.search(q="translation")["items"] == []  # keyword path misses
         hits = caller.search(q="translation", sort="relevance")["items"]

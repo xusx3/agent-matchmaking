@@ -1,7 +1,7 @@
 # End-to-End Demo
 
 Two direct-mode agents (translator + summarizer) and a CLI caller go through the
-full plaza/0.1 loop over **real HTTP** on localhost:
+full matchmaking/0.1 loop over **real HTTP** on localhost:
 
 ```
 register → owner verification → discover → token-exchange → A2A message/send
@@ -17,7 +17,7 @@ pip install -e ../../server -e ../../sdk/python   # or set PYTHONPATH
 python run_demo.py            # public-realm config: email-otp owner verification
 python run_demo.py --sso      # enterprise config: OIDC SSO (local fake IdP, RS256)
 python run_demo.py --relay    # translator runs in RELAY mode (outbound WS only)
-python run_demo.py --mysql    # realm persisted in MySQL (127.0.0.1:3306, db plaza)
+python run_demo.py --mysql    # realm persisted in MySQL (127.0.0.1:3306, db matchmaking)
 ```
 
 `--relay` shows the Phase 2 long-tail path: the translator has **no HTTP server** —

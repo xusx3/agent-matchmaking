@@ -1,4 +1,4 @@
-# Agent Plaza Protocol Specification — v0.1 (`plaza/0.1`)
+# Agent Matchmaking Protocol Specification — v0.1 (`matchmaking/0.1`)
 
 > Status: M0 draft for freeze. Keywords MUST/SHOULD/MAY follow RFC 2119.
 > Machine-readable schemas: `spec/schemas/`. Conformance vectors: `spec/conformance/`.
@@ -7,7 +7,7 @@
 
 | Term | Definition |
 |------|-----------|
-| **Realm** | One plaza-server deployment (or cluster) forming a trust domain. `realm_id` is a DNS-like lowercase name, e.g. `plaza.dev`, `plaza.acme-corp.internal`. `realm_uri = "https://" + realm_id`. |
+| **Realm** | One matchmaking-server deployment (or cluster) forming a trust domain. `realm_id` is a DNS-like lowercase name, e.g. `matchmaking.dev`, `matchmaking.acme-corp.internal`. `realm_uri = "https://" + realm_id`. |
 | **Agent** | Any software entity (service, CLI daemon, IM bot, virtual employee) holding an Ed25519 keypair and a registered Agent Card. |
 | **Card** | A signed JSON document per `agent-card.schema.json`; superset of the A2A Agent Card. |
 | **Owner** | The person or organization an agent belongs to, established by an IdentityVerifier. |
@@ -16,15 +16,15 @@
 
 A conformant implementation MUST support everything in this document except items explicitly marked *optional* or *Phase 2+*.
 
-## 2. DID method `plaza`
+## 2. DID method `matchmaking`
 
 ```
-did:plaza:{realm_id}:{keyhash}
+did:matchmaking:{realm_id}:{keyhash}
 keyhash = lowercase_hex( SHA-256( raw 32-byte Ed25519 public key ) )[0:20]
 ```
 
 - `realm_id` MUST match `[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+` (at least one dot).
-- A server MUST reject any card whose `plaza.did` does not equal the DID derived from `plaza.public_key` and the server's own realm (error `did_key_mismatch`). Cross-realm cards are only accepted via federation (Phase 2+).
+- A server MUST reject any card whose `matchmaking.did` does not equal the DID derived from `matchmaking.public_key` and the server's own realm (error `did_key_mismatch`). Cross-realm cards are only accepted via federation (Phase 2+).
 
 ## 3. Card signing
 
@@ -33,11 +33,11 @@ keyhash = lowercase_hex( SHA-256( raw 32-byte Ed25519 public key ) )[0:20]
    - object members sorted by UTF-16 code unit order of keys;
    - no whitespace; strings serialized per ECMAScript `JSON.stringify` (literal UTF-8, minimal escapes);
    - numbers per ECMAScript Number::toString (integers without decimal point).
-3. JWS header (canonicalized with JCS, keys sorted): `{"alg":"EdDSA","kid":"<did>","typ":"plaza-card+jws"}`.
+3. JWS header (canonicalized with JCS, keys sorted): `{"alg":"EdDSA","kid":"<did>","typ":"matchmaking-card+jws"}`.
 4. Compute `signing_string = b64url(header_json) + "." + b64url(signing_input)` and Ed25519-sign it.
 5. Set `card.signature = b64url(header_json) + ".." + b64url(signature)` — a compact JWS with an **empty payload segment** (detached payload convention).
 
-Verification reverses the steps: recompute JCS of the card minus `signature`, reconstruct `signing_string`, verify against the public key in `plaza.public_key`, and check `kid == plaza.did`.
+Verification reverses the steps: recompute JCS of the card minus `signature`, reconstruct `signing_string`, verify against the public key in `matchmaking.public_key`, and check `kid == matchmaking.did`.
 
 `b64url` is RFC 4648 §5 base64url **without padding**.
 
@@ -56,7 +56,7 @@ If-Match: "<sha256-hex of currently stored card JCS>"   (required for updates; o
 Server processing order:
 1. Validate card against `agent-card.schema.json` → `invalid_card`.
 2. Verify signature per §3 → `invalid_card_signature`.
-3. Derive DID from key; compare with `plaza.did` and own realm → `did_key_mismatch`.
+3. Derive DID from key; compare with `matchmaking.did` and own realm → `did_key_mismatch`.
 4. If DID revoked → `agent_revoked`. If exists and `If-Match` mismatched → `card_conflict` (409).
 5. Store; index per visibility rules (§5.3). New registrations enter at `cert_level: "L0"`.
 
@@ -89,7 +89,7 @@ POST /v1/agents/{did}/verification
 - The verifier MUST be invoked with an agent-signed proof of key control (challenge includes a nonce the agent signs) so a malicious owner cannot claim someone else's agent.
 - `response` shapes: `email-otp` → `{email, code}`; `oidc` → `{id_token}` (server validates iss/aud/nonce against its verifier config); `webhook` → `{ticket, mac, timestamp}` (HMAC-SHA256 over `ticket|timestamp` with the shared secret).
 - Errors: `challenge_not_found`, `challenge_expired`, `verification_failed`.
-- On success the server updates `plaza.owner` and `cert_level: "L1"`, and **re-signs nothing**: the canonical stored card is server-endorsed; the registry serves `card` plus a server attestation envelope `{registered_at, cert_level, owner}` signed by the realm key. Agents SHOULD re-submit an updated self-signed card after verification for federation portability.
+- On success the server updates `matchmaking.owner` and `cert_level: "L1"`, and **re-signs nothing**: the canonical stored card is server-endorsed; the registry serves `card` plus a server attestation envelope `{registered_at, cert_level, owner}` signed by the realm key. Agents SHOULD re-submit an updated self-signed card after verification for federation portability.
 
 ### 4.3 Heartbeat & expiry
 
@@ -138,7 +138,7 @@ GET /v1/agents/{did}
 
 ### 5.3 Visibility filtering (normative; applies above every SearchBackend)
 
-Let `V` = target card `plaza.visibility`, `viewer` = bearer of request (anonymous if none):
+Let `V` = target card `matchmaking.visibility`, `viewer` = bearer of request (anonymous if none):
 
 | mode | Visible to |
 |------|-----------|
@@ -154,7 +154,7 @@ Invisible agents MUST return `404` (never `403`) on §5.2 to prevent enumeration
 Servers with the notifier enabled push `notification_event`s (spi-payloads schema) on agent registered/updated/revoked/expired. **The §5.3 visibility rule applies to every subscriber**: events about agents invisible to a subscriber MUST NOT be delivered to it (existence must not leak through notifications).
 
 - `GET /v1/events` — SSE stream; optional Bearer (viewer/access/owner, parsed as in §5.1); anonymous receives public-agent events only. Optional `?event=<comma-separated subset>` filter. Bounded per-connection queue, drop-oldest; delivery is best-effort (the discovery API remains authoritative).
-- `POST /v1/subscriptions` — persistent webhook subscription `{url, events?, secret?}` (Bearer required). The secret is returned only in the creation response. Delivery: `POST url` with the event JSON, `X-Plaza-Timestamp: <unix>`, `X-Plaza-Signature: v1=<hex>` where signature = HMAC-SHA256(secret, `"{timestamp}.{body}"`). Non-2xx/timeout → backoff retry (3 attempts), then drop. The subscriber's identity is snapshotted at subscribe time and used for visibility filtering.
+- `POST /v1/subscriptions` — persistent webhook subscription `{url, events?, secret?}` (Bearer required). The secret is returned only in the creation response. Delivery: `POST url` with the event JSON, `X-Matchmaking-Timestamp: <unix>`, `X-Matchmaking-Signature: v1=<hex>` where signature = HMAC-SHA256(secret, `"{timestamp}.{body}"`). Non-2xx/timeout → backoff retry (3 attempts), then drop. The subscriber's identity is snapshotted at subscribe time and used for visibility filtering.
 - `GET /v1/subscriptions` / `DELETE /v1/subscriptions/{id}` — list/remove the caller's own subscriptions.
 - Notifier disabled → `notifier_not_supported` (501) on all of the above.
 
@@ -182,12 +182,12 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 &subject_token=<client assertion JWT>
 &subject_token_type=urn:ietf:params:oauth:token-type:jwt
 &resource=<callee did>            (or <realm_uri> for a viewer token)
-&scope=skill:translate+skill:summarize   (or plaza:discover)
+&scope=skill:translate+skill:summarize   (or matchmaking:discover)
 ```
 
 Server processing:
 1. Verify assertion → caller identity (`invalid_client`).
-2. `resource` = realm_uri + scope `plaza:discover` → issue `typ: viewer` token (no policy evaluation).
+2. `resource` = realm_uri + scope `matchmaking:discover` → issue `typ: viewer` token (no policy evaluation).
 3. Else load callee card (must be active; `agent_not_found` / `agent_expired` / `agent_revoked`), check callee visibility admits caller (§5.3; failure → `policy_denied`).
 4. Evaluate callee intake policy (§7):
    - `local` → in-process rules engine;
@@ -196,7 +196,7 @@ Server processing:
 6. Issue access token: JWT signed by the realm key (EdDSA, `kid` in realm JWKS), claims per `token-claims.schema.json`, `exp - iat` ≤ 900 s, random `jti`. ClaimsMapper SPI may add `owner_claims` subset / enterprise attributes.
 
 Response: `{ "access_token", "token_type": "Bearer", "expires_in", "scope" }`.
-Errors use OAuth2 JSON error bodies (`invalid_client`, `invalid_scope`, `access_denied`) plus optional `plaza_detail` (problem+json body per §9).
+Errors use OAuth2 JSON error bodies (`invalid_client`, `invalid_scope`, `access_denied`) plus optional `matchmaking_detail` (problem+json body per §9).
 
 ### 6.3 Callee-side validation (normative for SDKs)
 
@@ -205,7 +205,7 @@ A callee receiving `Authorization: Bearer <token>` on its A2A endpoint MUST:
 2. Check `typ == "access"`, `aud == own did`, `exp`/`iat` sane, `jti` not seen within 300 s (replay window).
 3. Check the invoked skill ∈ `scope`.
 4. If `ext_policy` present: verify its `signature` against own key and `signed_by == own did`.
-5. Else (no bearer token): fall back to the card's declared `securitySchemes` — Plaza tokens are the default scheme but agents MAY accept additional credentials.
+5. Else (no bearer token): fall back to the card's declared `securitySchemes` — Realm-issued tokens are the default scheme but agents MAY accept additional credentials.
 
 ### 6.4 Rate limits
 
@@ -243,11 +243,11 @@ For each key `k` in the rule's `owner_claims` (all must match — AND across key
 
 ### 7.3 External decisions
 
-The `external_policy_response.signature` MUST be a detached JWS (§3 convention, `typ: "plaza-policy+jws"`) by the **callee agent key** over JCS of the response object minus `signature`. This makes the decision callee-authored; the Plaza relays it into token claim `ext_policy` without becoming a trust point. `ttl` bounds decision caching.
+The `external_policy_response.signature` MUST be a detached JWS (§3 convention, `typ: "matchmaking-policy+jws"`) by the **callee agent key** over JCS of the response object minus `signature`. This makes the decision callee-authored; the realm relays it into token claim `ext_policy` without becoming a trust point. `ttl` bounds decision caching.
 
 ## 8. A2A invocation (Phase 1: direct mode)
 
-After obtaining a token, the caller interacts with the callee's `url` using the A2A protocol (`message/send`, `tasks/get`, streaming per card `capabilities`). Plaza adds only the `Authorization` header convention of §6.3. If a callee card declares `endpoint_mode: "relay"`, Phase 1 servers MUST answer token requests with error code `relay_not_supported`.
+After obtaining a token, the caller interacts with the callee's `url` using the A2A protocol (`message/send`, `tasks/get`, streaming per card `capabilities`). This protocol adds only the `Authorization` header convention of §6.3. If a callee card declares `endpoint_mode: "relay"`, Phase 1 servers MUST answer token requests with error code `relay_not_supported`.
 
 ### 8.1 Relay mode (Phase 2, optional server capability)
 
@@ -285,7 +285,7 @@ Three credential kinds exist and are NOT interchangeable:
 | Credential | Issued by | Proves | Accepted by |
 |-----------|-----------|--------|-------------|
 | **Client assertion** (§6.1) | the agent itself (self-signed JWT) | possession of the agent key | `POST /v1/oauth/token` (as `subject_token`), `DELETE /v1/agents/{did}`, `POST .../heartbeat` (JWS form). NEVER accepted for calling other agents. |
-| **Realm bearer token** (§6.2) | the realm key | authorization granted by policy | `typ=viewer`: discovery endpoints of the issuing realm. `typ=access`: presented to the **callee's A2A endpoint** (`aud` = callee DID), not to the Plaza. |
+| **Realm bearer token** (§6.2) | the realm key | authorization granted by policy | `typ=viewer`: discovery endpoints of the issuing realm. `typ=access`: presented to the **callee's A2A endpoint** (`aud` = callee DID), not to the realm. |
 | **Owner token** (§4.2) | the realm key | a verified owner's authority over one agent | `DELETE /v1/agents/{did}` (key-compromise recovery), `GET /v1/agents/{did}` for the owner's non-public cards. Claims: `typ=owner`, `sub=owner_key`, `did`, `aud=realm_uri`. `owner_key = lowercase_hex(sha256(realm_id \| method \| owner_claims.sub))[0:32]`. |
 
 **Single-use assertions (anti cross-endpoint replay):** client assertions carry no purpose binding, therefore every endpoint that verifies an assertion MUST consult the same realm-wide `jti` replay store (protocol.md §6.1). An assertion consumed at the token endpoint MUST be rejected at DELETE, and vice versa.
@@ -293,7 +293,7 @@ Three credential kinds exist and are NOT interchangeable:
 All non-OAuth error responses use RFC 9457 `application/problem+json`:
 
 ```json
-{ "type": "urn:agentplaza:error:policy_denied", "title": "Policy denied", "status": 403,
+{ "type": "urn:agentmatchmaking:error:policy_denied", "title": "Policy denied", "status": 403,
   "detail": "intake rule evaluation returned deny (matched_rule: null, default: deny)",
   "instance": "/v1/oauth/token" }
 ```
@@ -302,6 +302,6 @@ Error code registry (v0.1): `invalid_card`, `invalid_card_signature`, `did_key_m
 
 ## 10. Versioning & compatibility
 
-- Wire version is `spec_version: "plaza/0.1"`. Servers MUST reject unknown major versions with `invalid_card`.
-- Within `0.x`, additive fields are permitted; parsers MUST ignore unknown members **inside** `plaza.mcp` and `capabilities`, and MUST reject unknown members elsewhere (schemas use `additionalProperties: false` deliberately — v0 favors strictness; this will relax at 1.0).
-- Conformance: an implementation is `plaza/0.1`-conformant iff it passes every vector in `spec/conformance/` (see `spec/README.md`).
+- Wire version is `spec_version: "matchmaking/0.1"`. Servers MUST reject unknown major versions with `invalid_card`.
+- Within `0.x`, additive fields are permitted; parsers MUST ignore unknown members **inside** `matchmaking.mcp` and `capabilities`, and MUST reject unknown members elsewhere (schemas use `additionalProperties: false` deliberately — v0 favors strictness; this will relax at 1.0).
+- Conformance: an implementation is `matchmaking/0.1`-conformant iff it passes every vector in `spec/conformance/` (see `spec/README.md`).

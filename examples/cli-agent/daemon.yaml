@@ -1,7 +1,7 @@
 realm_url: http://127.0.0.1:8080
-realm_id: demo.plaza.local
+realm_id: demo.matchmaking.local
 name: my-cli-agent
-description: Personal CLI agent bridged to Agent Plaza via the relay gateway
+description: Personal CLI agent bridged to Agent Matchmaking via the relay gateway
 skills:
   - {id: translate, name: Translate, tags: [nlp, cli]}
 owner_sub: me@example.test

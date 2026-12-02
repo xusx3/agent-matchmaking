@@ -3,11 +3,11 @@ import json
 import threading
 import time
 
-from plaza.builtin.audit_sinks import InMemoryAuditSink, JsonlAuditSink
+from matchmaking.builtin.audit_sinks import InMemoryAuditSink, JsonlAuditSink
 
 
 def event(i):
-    return {"ts": int(time.time()), "realm": "test.plaza.dev",
+    return {"ts": int(time.time()), "realm": "test.matchmaking.dev",
             "event_type": "agent.registered", "outcome": "success", "detail": {"i": i}}
 
 

@@ -1,12 +1,12 @@
 """Shared test helpers."""
 import os
 
-from plaza import SPEC_VERSION
-from plaza.core.did import derive_did, realm_uri
-from plaza.core.jwt import make_client_assertion
-from plaza.core.signing import generate_key, jwk_pub, public_raw, sign_card
+from matchmaking import SPEC_VERSION
+from matchmaking.core.did import derive_did, realm_uri
+from matchmaking.core.jwt import make_client_assertion
+from matchmaking.core.signing import generate_key, jwk_pub, public_raw, sign_card
 
-REALM = "test.plaza.dev"
+REALM = "test.matchmaking.dev"
 REALM_URI = realm_uri(REALM)
 TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
 JWT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
@@ -34,8 +34,8 @@ def make_agent(
             {"id": "translate", "name": "Translate", "description": "Translate text", "tags": ["nlp"]},
             {"id": "summarize", "name": "Summarize", "description": "Summarize text"},
         ],
-        "securitySchemes": {"plaza_jwt": {"type": "http", "scheme": "bearer"}},
-        "plaza": {
+        "securitySchemes": {"matchmaking_jwt": {"type": "http", "scheme": "bearer"}},
+        "matchmaking": {
             "did": did,
             "public_key": jwk_pub(public_raw(sk)),
             "form": "service",
@@ -62,7 +62,7 @@ def register(client, card):
 def token_form(sk, card, resource, scope):
     return {
         "grant_type": TOKEN_EXCHANGE_GRANT,
-        "subject_token": make_client_assertion(card["plaza"]["did"], REALM_URI, sk),
+        "subject_token": make_client_assertion(card["matchmaking"]["did"], REALM_URI, sk),
         "subject_token_type": JWT_TOKEN_TYPE,
         "resource": resource,
         "scope": scope,
@@ -74,18 +74,18 @@ def get_token(client, sk, card, resource, scope):
 
 
 def realm_config(**kw):
-    from plaza.config import ServerConfig
+    from matchmaking.config import ServerConfig
 
     return ServerConfig(realm_id=REALM, realm_key_seed=bytes(range(32)), **kw)
 
 
 def mysql_params() -> dict:
     return {
-        "host": os.environ.get("PLAZA_TEST_MYSQL_HOST", "127.0.0.1"),
-        "port": int(os.environ.get("PLAZA_TEST_MYSQL_PORT", "3306")),
-        "user": os.environ.get("PLAZA_TEST_MYSQL_USER", "root"),
-        "password": os.environ.get("PLAZA_TEST_MYSQL_PASSWORD", "123456"),
-        "database": os.environ.get("PLAZA_TEST_MYSQL_DATABASE", "plaza"),
+        "host": os.environ.get("MATCHMAKING_TEST_MYSQL_HOST", "127.0.0.1"),
+        "port": int(os.environ.get("MATCHMAKING_TEST_MYSQL_PORT", "3306")),
+        "user": os.environ.get("MATCHMAKING_TEST_MYSQL_USER", "root"),
+        "password": os.environ.get("MATCHMAKING_TEST_MYSQL_PASSWORD", "123456"),
+        "database": os.environ.get("MATCHMAKING_TEST_MYSQL_DATABASE", "matchmaking"),
     }
 
 
@@ -101,7 +101,7 @@ def mysql_reachable() -> bool:
 
 
 def truncate_mysql() -> None:
-    """Reset the test database (plaza is a dedicated test schema)."""
+    """Reset the test database (matchmaking is a dedicated test schema)."""
     import pymysql
 
     conn = pymysql.connect(**mysql_params(), autocommit=True)

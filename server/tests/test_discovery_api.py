@@ -5,12 +5,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from plaza.api.app import create_app
-from plaza.builtin.audit_sinks import InMemoryAuditSink
-from plaza.builtin.mail_senders import InMemoryMailSender
-from plaza.core.discovery import indexed_from_record, run_search
-from plaza.core.jwt import make_client_assertion
-from plaza.core.visibility import ViewerCtx
+from matchmaking.api.app import create_app
+from matchmaking.builtin.audit_sinks import InMemoryAuditSink
+from matchmaking.builtin.mail_senders import InMemoryMailSender
+from matchmaking.core.discovery import indexed_from_record, run_search
+from matchmaking.core.jwt import make_client_assertion
+from matchmaking.core.visibility import ViewerCtx
 from tests.helpers import (
     REALM, REALM_URI, get_token, make_agent, mysql_params, mysql_reachable,
     realm_config, register, truncate_mysql,
@@ -42,7 +42,7 @@ def test_anonymous_sees_public_only(env):
     register(client, hidden)
 
     items = search(client).json()["items"]
-    assert [h["did"] for h in items] == [pub["plaza"]["did"]]
+    assert [h["did"] for h in items] == [pub["matchmaking"]["did"]]
 
 
 def test_viewer_token_sees_authenticated(env):
@@ -51,11 +51,11 @@ def test_viewer_token_sees_authenticated(env):
     register(client, hidden)
     sk, viewer_agent = make_agent(name="viewer-agent")
     register(client, viewer_agent)
-    token = get_token(client, sk, viewer_agent, REALM_URI, "plaza:discover").json()["access_token"]
+    token = get_token(client, sk, viewer_agent, REALM_URI, "matchmaking:discover").json()["access_token"]
 
-    assert hidden["plaza"]["did"] not in [h["did"] for h in search(client).json()["items"]]
+    assert hidden["matchmaking"]["did"] not in [h["did"] for h in search(client).json()["items"]]
     items = search(client, token=token).json()["items"]
-    assert {h["did"] for h in items} == {hidden["plaza"]["did"], viewer_agent["plaza"]["did"]}
+    assert {h["did"] for h in items} == {hidden["matchmaking"]["did"], viewer_agent["matchmaking"]["did"]}
 
 
 def test_allowlist_visibility(env):
@@ -66,14 +66,14 @@ def test_allowlist_visibility(env):
     register(client, agent_b)
     _, target = make_agent(
         name="target",
-        visibility={"mode": "allowlist", "allow": {"dids": [agent_b["plaza"]["did"]]}},
+        visibility={"mode": "allowlist", "allow": {"dids": [agent_b["matchmaking"]["did"]]}},
     )
     register(client, target)
 
-    tok_a = get_token(client, sk_a, agent_a, REALM_URI, "plaza:discover").json()["access_token"]
-    tok_b = get_token(client, sk_b, agent_b, REALM_URI, "plaza:discover").json()["access_token"]
-    assert target["plaza"]["did"] not in [h["did"] for h in search(client, token=tok_a).json()["items"]]
-    assert target["plaza"]["did"] in [h["did"] for h in search(client, token=tok_b).json()["items"]]
+    tok_a = get_token(client, sk_a, agent_a, REALM_URI, "matchmaking:discover").json()["access_token"]
+    tok_b = get_token(client, sk_b, agent_b, REALM_URI, "matchmaking:discover").json()["access_token"]
+    assert target["matchmaking"]["did"] not in [h["did"] for h in search(client, token=tok_a).json()["items"]]
+    assert target["matchmaking"]["did"] in [h["did"] for h in search(client, token=tok_b).json()["items"]]
 
 
 def test_filters_and_pagination(env):
@@ -101,21 +101,21 @@ def test_invalid_query(env):
     assert search(client, limit=101).status_code == 400
     assert search(client, min_cert_level="L9").status_code == 400
     assert search(client, form="spaceship").status_code == 400
-    assert search(client, limit=0).json()["type"] == "urn:agentplaza:error:invalid_query"
+    assert search(client, limit=0).json()["type"] == "urn:agentmatchmaking:error:invalid_query"
 
 
 def test_revoked_and_expired_excluded(env):
     client, _, _ = env
     sk, card = make_agent(name="doomed")
     register(client, card)
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     assert did in [h["did"] for h in search(client).json()["items"]]
 
     # expire it by rewinding the stored liveness timestamps past ttl
     # (direct SQL: put_card upsert intentionally preserves registered_at)
-    ctx = client.app.state.plaza
+    ctx = client.app.state.matchmaking
     rec = ctx.store.get_card(did)
-    old = int(time.time()) - rec.card["plaza"]["ttl_seconds"] - 10
+    old = int(time.time()) - rec.card["matchmaking"]["ttl_seconds"] - 10
     ctx.store._conn.execute(
         "UPDATE agents SET registered_at = ?, last_heartbeat = ? WHERE did = ?", (old, old, did)
     )
@@ -139,9 +139,9 @@ def test_revoked_and_expired_excluded(env):
 
 def test_require_verified_for_listing(env):
     client, _, mail = env
-    client.app.state.plaza.config.require_verified_for_listing = True
+    client.app.state.matchmaking.config.require_verified_for_listing = True
     _, card = make_agent(name="unverified")
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     assert search(client).json()["items"] == []
 
@@ -160,16 +160,16 @@ def test_require_verified_for_listing(env):
 def test_org_visibility_core_layer(env):
     """org mode enforced by run_search with group intersection (above the backend)."""
     client, _, _ = env
-    ctx = client.app.state.plaza
+    ctx = client.app.state.matchmaking
     _, target = make_agent(name="org-target", visibility={"mode": "org"})
     register(client, target)
-    rec = ctx.store.get_card(target["plaza"]["did"])
+    rec = ctx.store.get_card(target["matchmaking"]["did"])
     rec.attestation["attestation"]["owner"] = {"claims": {"sub": "boss@corp.test", "groups": ["team-a"]}}
     ctx.store.put_card(rec)
 
-    insider = ViewerCtx(kind="agent", did=f"did:plaza:{REALM}:{'c' * 20}", realm=REALM,
+    insider = ViewerCtx(kind="agent", did=f"did:matchmaking:{REALM}:{'c' * 20}", realm=REALM,
                         owner_claims={"groups": ["team-a", "team-b"]})
-    outsider = ViewerCtx(kind="agent", did=f"did:plaza:{REALM}:{'d' * 20}", realm=REALM,
+    outsider = ViewerCtx(kind="agent", did=f"did:matchmaking:{REALM}:{'d' * 20}", realm=REALM,
                          owner_claims={"groups": ["team-z"]})
     now = int(time.time())
     assert run_search(ctx.search, ctx.store, ctx.config, {}, insider, now)["items"]
@@ -198,5 +198,5 @@ def test_mysql_backed_realm():
         _, card = make_agent(name="mysql-agent")
         assert register(client, card).status_code == 201
         hits = search(client, q="mysql").json()["items"]
-        assert [h["did"] for h in hits] == [card["plaza"]["did"]]
-        assert client.get(f"/v1/agents/{card['plaza']['did']}").status_code == 200
+        assert [h["did"] for h in hits] == [card["matchmaking"]["did"]]
+        assert client.get(f"/v1/agents/{card['matchmaking']['did']}").status_code == 200

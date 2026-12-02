@@ -1,7 +1,7 @@
-# Agent Plaza Spec — `plaza/0.1`
+# Agent Matchmaking Spec — `matchmaking/0.1`
 
-Normative documents for the Agent Plaza protocol. An implementation is conformant with
-`plaza/0.1` iff it passes every conformance vector in this directory.
+Normative documents for the Agent Matchmaking protocol. An implementation is conformant with
+`matchmaking/0.1` iff it passes every conformance vector in this directory.
 
 ## Layout
 
@@ -20,7 +20,7 @@ spec/
     └── policy/decision-cases.json     # intake rule evaluation cases + reference semantics
 ```
 
-Schema `$id`s use `urn:agentplaza:schema:<name>:0.1`; cross-file `$ref`s resolve through the
+Schema `$id`s use `urn:agentmatchmaking:schema:<name>:0.1`; cross-file `$ref`s resolve through the
 URN→file map in `tools/validate_spec.py` (or any registry the implementer prefers).
 
 ## Running conformance validation
@@ -46,5 +46,5 @@ where protocol.md leaves room.
 
 ## Versioning
 
-`plaza/0.1` is the M0 freeze candidate. Breaking changes bump the minor (`plaza/0.2`);
-additive changes within `capabilities` and `plaza.mcp` do not (see protocol.md §10).
+`matchmaking/0.1` is the M0 freeze candidate. Breaking changes bump the minor (`matchmaking/0.2`);
+additive changes within `capabilities` and `matchmaking.mcp` do not (see protocol.md §10).

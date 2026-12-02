@@ -4,11 +4,11 @@ import json
 import httpx
 from fastapi.testclient import TestClient
 
-from plaza.api.app import create_app
-from plaza.api.routes_token import TOKEN_CLAIMS_SCHEMA
-from plaza.core.card import SchemaRegistry
-from plaza.core.jwt import jwt_decode_unverified
-from plaza.core.signing import POLICY_JWS_TYP, detached_jws_sign, generate_key
+from matchmaking.api.app import create_app
+from matchmaking.api.routes_token import TOKEN_CLAIMS_SCHEMA
+from matchmaking.core.card import SchemaRegistry
+from matchmaking.core.jwt import jwt_decode_unverified
+from matchmaking.core.signing import POLICY_JWS_TYP, detached_jws_sign, generate_key
 from tests.helpers import get_token, make_agent, realm_config, register
 
 SCHEMAS = SchemaRegistry()
@@ -52,8 +52,8 @@ def run_case(handler, callee_intake, scope="skill:translate"):
         lambda request: handler(request, ctx))))
     with client:
         callee_sk, callee, caller_sk, caller = setup_pair(client, callee_intake)
-        ctx.update(callee_sk=callee_sk, callee_did=callee["plaza"]["did"])
-        return get_token(client, caller_sk, caller, callee["plaza"]["did"], scope)
+        ctx.update(callee_sk=callee_sk, callee_did=callee["matchmaking"]["did"])
+        return get_token(client, caller_sk, caller, callee["matchmaking"]["did"], scope)
 
 
 def test_external_allow_issues_token_with_ext_policy():
@@ -82,7 +82,7 @@ def test_external_deny():
 
     resp = run_case(handler, external_intake())
     assert resp.status_code == 403
-    assert resp.json()["plaza_detail"]["type"] == "urn:agentplaza:error:policy_denied"
+    assert resp.json()["matchmaking_detail"]["type"] == "urn:agentmatchmaking:error:policy_denied"
 
 
 def test_unreachable_deny():
@@ -112,7 +112,7 @@ def test_bad_signature_rejected():
 
     resp = run_case(handler, external_intake())
     assert resp.status_code == 403
-    assert resp.json()["type"] == "urn:agentplaza:error:policy_denied"
+    assert resp.json()["type"] == "urn:agentmatchmaking:error:policy_denied"
 
 
 def test_request_id_mismatch_rejected():

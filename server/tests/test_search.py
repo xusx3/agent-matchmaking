@@ -3,9 +3,9 @@ import uuid
 
 import pytest
 
-from plaza.builtin.search_sqlite import SqliteSearch
-from plaza.core.discovery import encode_cursor
-from plaza.spi.search import IndexedCard
+from matchmaking.builtin.search_sqlite import SqliteSearch
+from matchmaking.core.discovery import encode_cursor
+from matchmaking.spi.search import IndexedCard
 from tests.helpers import REALM, mysql_params, mysql_reachable, truncate_mysql
 
 
@@ -17,14 +17,14 @@ def backend(request):
     if not mysql_reachable():
         pytest.skip("MySQL not reachable")
     truncate_mysql()
-    from plaza.builtin.search_mysql import MysqlSearch
+    from matchmaking.builtin.search_mysql import MysqlSearch
 
     yield MysqlSearch(**mysql_params())
 
 
 def entry(name, description="desc", skills=None, form="service", cert="L0", updated_at=1000, did=None):
     return IndexedCard(
-        did=did or f"did:plaza:{REALM}:{uuid.uuid4().hex[:20]}",
+        did=did or f"did:matchmaking:{REALM}:{uuid.uuid4().hex[:20]}",
         realm=REALM, name=name, description=description, form=form, cert_level=cert,
         skills=skills or [{"id": "translate", "name": "Translate", "tags": ["nlp"]}],
         visibility={"mode": "public"}, owner_claims={"sub": "t@example.test"},
@@ -81,8 +81,8 @@ def test_ordering_and_keyset_cursor(backend):
 
 
 def test_cursor_tie_break_by_did(backend):
-    a = entry("a", updated_at=5000, did=f"did:plaza:{REALM}:{'a' * 20}")
-    b = entry("b", updated_at=5000, did=f"did:plaza:{REALM}:{'b' * 20}")
+    a = entry("a", updated_at=5000, did=f"did:matchmaking:{REALM}:{'a' * 20}")
+    b = entry("b", updated_at=5000, did=f"did:matchmaking:{REALM}:{'b' * 20}")
     backend.index(a)
     backend.index(b)
     page1 = backend.search({"limit": 1}, None)

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:agentplaza:schema:intake-policy:0.1",
-  "title": "Agent Plaza Intake Policy (plaza/0.1)",
-  "description": "Declares who may obtain tokens to call this agent, for which skills, under which conditions. 'local' policies are evaluated by the Plaza server; 'external' policies delegate the decision to a callee-controlled endpoint (e.g. enterprise IAM / OPA). Evaluation semantics are normative in protocol.md §7.",
+  "$id": "urn:agentmatchmaking:schema:intake-policy:0.1",
+  "title": "Agent Matchmaking Intake Policy (matchmaking/0.1)",
+  "description": "Declares who may obtain tokens to call this agent, for which skills, under which conditions. 'local' policies are evaluated by the Matchmaking server; 'external' policies delegate the decision to a callee-controlled endpoint (e.g. enterprise IAM / OPA). Evaluation semantics are normative in protocol.md §7.",
   "oneOf": [
     { "$ref": "#/$defs/local_policy" },
     { "$ref": "#/$defs/external_policy" }
@@ -68,7 +68,7 @@
         "dids": {
           "type": "array",
           "maxItems": 256,
-          "items": { "type": "string", "pattern": "^did:plaza:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+:[0-9a-f]{20}$" }
+          "items": { "type": "string", "pattern": "^did:matchmaking:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+:[0-9a-f]{20}$" }
         },
         "realms": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 253 } },
         "min_cert_level": { "enum": ["L0", "L1", "L2", "L3"] },

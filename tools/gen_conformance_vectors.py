@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate deterministic conformance vectors for the agent-plaza spec (plaza/0.1).
+"""Generate deterministic conformance vectors for the agent-matchmaking spec (matchmaking/0.1).
 
 Outputs:
   spec/conformance/signing/ed25519-vector-1.json
@@ -17,9 +17,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "spec", "conformance", "signing")
-SPEC_VERSION = "plaza/0.1"
-REALM = "conformance.agentplaza.dev"
-SEED_LABEL = "agent-plaza-conformance-vector-1"
+SPEC_VERSION = "matchmaking/0.1"
+REALM = "conformance.agentmatchmaking.dev"
+SEED_LABEL = "agent-matchmaking-conformance-vector-1"
 
 
 def b64url(data: bytes) -> str:
@@ -111,13 +111,13 @@ def build_signing_vector() -> dict:
     )
     pubkey_sha256 = hashlib.sha256(pk_raw).hexdigest()
     keyhash = pubkey_sha256[:20]
-    did = f"did:plaza:{REALM}:{keyhash}"
+    did = f"did:matchmaking:{REALM}:{keyhash}"
 
     card = {
         "spec_version": SPEC_VERSION,
         "name": "conformance-translate",
-        "description": "Deterministic conformance card for plaza/0.1 signing vectors.",
-        "url": "https://conformance.agentplaza.dev/a2a",
+        "description": "Deterministic conformance card for matchmaking/0.1 signing vectors.",
+        "url": "https://conformance.agentmatchmaking.dev/a2a",
         "version": "1.0.0",
         "capabilities": {"streaming": True, "pushNotifications": False},
         "skills": [
@@ -139,15 +139,15 @@ def build_signing_vector() -> dict:
                 "outputModes": ["text/plain"],
             },
         ],
-        "securitySchemes": {"plaza_jwt": {"type": "http", "scheme": "bearer"}},
-        "plaza": {
+        "securitySchemes": {"matchmaking_jwt": {"type": "http", "scheme": "bearer"}},
+        "matchmaking": {
             "did": did,
             "public_key": {"kty": "OKP", "crv": "Ed25519", "x": b64url(pk_raw)},
             "form": "service",
             "endpoint_mode": "direct",
             "owner": {
                 "type": "org",
-                "display": "Agent Plaza Conformance",
+                "display": "Agent Matchmaking Conformance",
                 "claims": {"sub": "conformance-org", "groups": ["conformance"]},
                 "verified_by": {"realm": REALM, "method": "email-otp"},
             },
@@ -176,7 +176,7 @@ def build_signing_vector() -> dict:
 
     signing_input = canonical_json(card).encode("utf-8")
     header_json = canonical_json(
-        {"alg": "EdDSA", "kid": did, "typ": "plaza-card+jws"}
+        {"alg": "EdDSA", "kid": did, "typ": "matchmaking-card+jws"}
     )
     header_b64 = b64url(header_json.encode("utf-8"))
     payload_b64 = b64url(signing_input)
@@ -200,7 +200,7 @@ def build_signing_vector() -> dict:
         },
         "did": {
             "value": did,
-            "derivation": "did:plaza:{realm}:{lowercase_hex(sha256(raw_ed25519_pubkey))[0:20]}",
+            "derivation": "did:matchmaking:{realm}:{lowercase_hex(sha256(raw_ed25519_pubkey))[0:20]}",
             "keyhash": keyhash,
         },
         "card": card,
@@ -210,7 +210,7 @@ def build_signing_vector() -> dict:
                 {k: v for k, v in card.items() if k != "signature"}
             ),
             "signing_input_sha256_hex": hashlib.sha256(signing_input).hexdigest(),
-            "jws_header_json": {"alg": "EdDSA", "kid": did, "typ": "plaza-card+jws"},
+            "jws_header_json": {"alg": "EdDSA", "kid": did, "typ": "matchmaking-card+jws"},
             "jws_header_b64url": header_b64,
             "signing_string_rule": "b64url(header_json) + '.' + b64url(signing_input); Ed25519 sign; compact form = b64url(header) + '..' + b64url(signature)",
             "signature_b64url": sig_b64,

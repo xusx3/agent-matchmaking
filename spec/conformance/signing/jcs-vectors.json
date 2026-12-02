@@ -28,5 +28,5 @@
   ],
   "generated_by": "tools/gen_conformance_vectors.py",
   "reference": "RFC 8785 (JCS); see protocol.md §3",
-  "spec_version": "plaza/0.1"
+  "spec_version": "matchmaking/0.1"
 }

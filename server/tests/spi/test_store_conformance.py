@@ -4,8 +4,8 @@ import uuid
 
 import pytest
 
-from plaza.builtin.store_sqlite import SqliteStore
-from plaza.spi.store import AgentRecord
+from matchmaking.builtin.store_sqlite import SqliteStore
+from matchmaking.spi.store import AgentRecord
 from tests.helpers import mysql_params, mysql_reachable, truncate_mysql
 
 
@@ -17,17 +17,17 @@ def store(request):
     if not mysql_reachable():
         pytest.skip("MySQL not reachable")
     truncate_mysql()
-    from plaza.builtin.store_mysql import MysqlStore
+    from matchmaking.builtin.store_mysql import MysqlStore
 
     yield MysqlStore(**mysql_params())
 
 
 def make_record(did=None, name="conformance-agent"):
-    did = did or f"did:plaza:test.plaza.dev:{uuid.uuid4().hex[:20]}"
+    did = did or f"did:matchmaking:test.matchmaking.dev:{uuid.uuid4().hex[:20]}"
     now = int(time.time())
     card = {
         "name": name,
-        "plaza": {"did": did, "ttl_seconds": 86400, "owner": {"claims": {"sub": "测试@example.test"}}},
+        "matchmaking": {"did": did, "ttl_seconds": 86400, "owner": {"claims": {"sub": "测试@example.test"}}},
     }
     return AgentRecord(
         did=did, card=card, attestation={"attestation": {"cert_level": "L0"}, "signature": "x"},
@@ -44,7 +44,7 @@ def test_put_get_roundtrip_unicode(store):
     assert got.card_hash == rec.card_hash
     assert got.registered_at == rec.registered_at
     assert got.revoked is False
-    assert store.get_card("did:plaza:test.plaza.dev:nonexistent") is None
+    assert store.get_card("did:matchmaking:test.matchmaking.dev:nonexistent") is None
 
 
 def test_put_card_upsert(store):
@@ -66,7 +66,7 @@ def test_heartbeat(store):
     ts = rec.last_heartbeat + 5
     assert store.heartbeat(rec.did, ts) is True
     assert store.get_card(rec.did).last_heartbeat == ts
-    assert store.heartbeat("did:plaza:test.plaza.dev:unknown", ts) is False
+    assert store.heartbeat("did:matchmaking:test.matchmaking.dev:unknown", ts) is False
     store.revoke(rec.did, None, ts)
     assert store.heartbeat(rec.did, ts + 1) is False
 
@@ -127,14 +127,14 @@ def test_update_verification(store):
     got = store.get_card(rec.did)
     assert got.attestation == env
     assert got.owner_key == "f" * 32
-    assert store.update_verification("did:plaza:test.plaza.dev:unknown", env, "f" * 32) is False
+    assert store.update_verification("did:matchmaking:test.matchmaking.dev:unknown", env, "f" * 32) is False
     store.revoke(rec.did, None, int(time.time()))
     assert store.update_verification(rec.did, env, "f" * 32) is False
 
 
 def test_expiry_semantics(store):
     rec = make_record()
-    rec.card["plaza"]["ttl_seconds"] = 100
+    rec.card["matchmaking"]["ttl_seconds"] = 100
     store.put_card(rec)
     now = rec.registered_at
     assert store.get_card(rec.did).is_expired(now + 100) is False
@@ -143,7 +143,7 @@ def test_expiry_semantics(store):
 
 def test_relay_tasks(store):
     now = int(time.time())
-    did = f"did:plaza:test.plaza.dev:{uuid.uuid4().hex[:20]}"
+    did = f"did:matchmaking:test.matchmaking.dev:{uuid.uuid4().hex[:20]}"
     task = {"task_id": uuid.uuid4().hex, "did": did, "payload": {"method": "message/send", "中文": True},
             "status": "submitted", "result": None, "created_at": now, "expires_at": now + 3600}
     store.put_relay_task(task)
@@ -165,7 +165,7 @@ def test_subscriptions_and_iter_records(store):
     now = int(time.time())
     sub = {"subscription_id": uuid.uuid4().hex, "url": "https://hook.test/x",
            "events": ["agent_registered"], "secret": "s3cret",
-           "subscriber": {"kind": "agent", "did": "did:plaza:test.plaza.dev:x", "realm": "test.plaza.dev", "owner_claims": {}},
+           "subscriber": {"kind": "agent", "did": "did:matchmaking:test.matchmaking.dev:x", "realm": "test.matchmaking.dev", "owner_claims": {}},
            "created_at": now}
     store.put_subscription(sub)
     assert store.get_subscription(sub["subscription_id"]) == sub

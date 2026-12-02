@@ -4,14 +4,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from plaza import SPEC_VERSION
-from plaza.api.app import create_app
-from plaza.config import ServerConfig
-from plaza.core.card import card_hash
-from plaza.core.did import derive_did, realm_uri
-from plaza.core.errors import PlazaError
-from plaza.core.jwt import make_client_assertion
-from plaza.core.signing import (
+from matchmaking import SPEC_VERSION
+from matchmaking.api.app import create_app
+from matchmaking.config import ServerConfig
+from matchmaking.core.card import card_hash
+from matchmaking.core.did import derive_did, realm_uri
+from matchmaking.core.errors import MatchmakingError
+from matchmaking.core.jwt import make_client_assertion
+from matchmaking.core.signing import (
     ATTESTATION_JWS_TYP,
     HEARTBEAT_JWS_TYP,
     detached_jws_sign,
@@ -23,7 +23,7 @@ from plaza.core.signing import (
     sign_card,
 )
 
-REALM = "test.plaza.dev"
+REALM = "test.matchmaking.dev"
 
 
 @pytest.fixture()
@@ -53,8 +53,8 @@ def make_agent(realm=REALM, name="agent-a", visibility="public", version="1.0.0"
             {"id": "translate", "name": "Translate", "description": "Translate text", "tags": ["nlp"]},
             {"id": "summarize", "name": "Summarize", "description": "Summarize text"},
         ],
-        "securitySchemes": {"plaza_jwt": {"type": "http", "scheme": "bearer"}},
-        "plaza": {
+        "securitySchemes": {"matchmaking_jwt": {"type": "http", "scheme": "bearer"}},
+        "matchmaking": {
             "did": did,
             "public_key": jwk_pub(public_raw(sk)),
             "form": "service",
@@ -79,9 +79,9 @@ def register(client, card):
 
 
 def assert_problem(resp, code):
-    assert resp.status_code == PlazaError(code, "").status, resp.text
+    assert resp.status_code == MatchmakingError(code, "").status, resp.text
     assert resp.headers["content-type"].startswith("application/problem+json")
-    assert resp.json()["type"] == f"urn:agentplaza:error:{code}"
+    assert resp.json()["type"] == f"urn:agentmatchmaking:error:{code}"
 
 
 def test_register_and_get_with_attestation(client):
@@ -89,11 +89,11 @@ def test_register_and_get_with_attestation(client):
     resp = register(client, card)
     assert resp.status_code == 201, resp.text
     body = resp.json()
-    assert body["did"] == card["plaza"]["did"]
+    assert body["did"] == card["matchmaking"]["did"]
     assert body["cert_level"] == "L0"
     assert body["owner_verification"] == {"required": True, "methods": []}
 
-    got = client.get(f"/v1/agents/{card['plaza']['did']}")
+    got = client.get(f"/v1/agents/{card['matchmaking']['did']}")
     assert got.status_code == 200
     data = got.json()
     assert data["card"] == card
@@ -105,7 +105,7 @@ def test_register_and_get_with_attestation(client):
     assert len(jwks["keys"]) == 1
     realm_pk = jwk_to_raw(jwks["keys"][0])
     env = data["attestation"]
-    assert env["attestation"]["did"] == card["plaza"]["did"]
+    assert env["attestation"]["did"] == card["matchmaking"]["did"]
     assert env["attestation"]["cert_level"] == "L0"
     detached_jws_verify(
         env["signature"], env["attestation"], realm_pk, ATTESTATION_JWS_TYP, kid=jwks["keys"][0]["kid"]
@@ -132,7 +132,7 @@ def test_register_wrong_realm(client):
 
 def test_register_did_key_mismatch(client):
     sk, card = make_agent()
-    card["plaza"]["did"] = derive_did(REALM, bytes(32))  # wrong key, re-signed below
+    card["matchmaking"]["did"] = derive_did(REALM, bytes(32))  # wrong key, re-signed below
     card = sign_card(card, sk)
     assert_problem(register(client, card), "did_key_mismatch")
 
@@ -157,7 +157,7 @@ def test_update_requires_if_match(client):
 
 def test_heartbeat(client):
     sk, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
 
     ts = int(time.time())
@@ -172,7 +172,7 @@ def test_heartbeat(client):
 
 def test_revoke_flow(client):
     sk, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
 
     resp = client.delete(f"/v1/agents/{did}")  # missing assertion
@@ -206,7 +206,7 @@ def test_revoke_flow(client):
 
 def test_jti_replay_rejected(client):
     sk, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     assertion = make_client_assertion(did, realm_uri(REALM), sk)
     ok = client.delete(f"/v1/agents/{did}", headers={"X-Client-Assertion": assertion})
@@ -214,7 +214,7 @@ def test_jti_replay_rejected(client):
 
     # second agent, replay the very same assertion (sub mismatch path is separate):
     sk2, card2 = make_agent(name="agent-b")
-    did2 = card2["plaza"]["did"]
+    did2 = card2["matchmaking"]["did"]
     register(client, card2)
     resp = client.delete(f"/v1/agents/{did2}", headers={"X-Client-Assertion": assertion})
     assert_problem(resp, "invalid_assertion")  # iss/sub != did2
@@ -222,7 +222,7 @@ def test_jti_replay_rejected(client):
 
 def test_non_public_card_hidden(client):
     _, card = make_agent(visibility="authenticated")
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     assert register(client, card).status_code == 201
     resp = client.get(f"/v1/agents/{did}")
     assert_problem(resp, "agent_not_found")  # 404, not 403 — anti-enumeration

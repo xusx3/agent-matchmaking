@@ -16,8 +16,8 @@ import uvicorn
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect as ws_connect
 
-from plaza.api.app import create_app
-from plaza.core.jwt import make_client_assertion
+from matchmaking.api.app import create_app
+from matchmaking.core.jwt import make_client_assertion
 from tests.helpers import REALM_URI, get_token, make_agent, realm_config, register, token_form
 
 ALLOW_ALL = {"mode": "local", "default": "allow", "rules": []}
@@ -67,7 +67,7 @@ def env():
     sk_a, caller = make_agent(name="caller")
     register(e.http, caller)
     e.sk_c, e.callee, e.sk_a, e.caller = sk_c, callee, sk_a, caller
-    e.did = callee["plaza"]["did"]
+    e.did = callee["matchmaking"]["did"]
     yield e
     stop_realm(e)
 
@@ -143,19 +143,19 @@ def test_offline_store_and_forward(env):
 def test_unknown_task(env):
     resp = post_a2a(env, {"jsonrpc": "2.0", "id": "g", "method": "tasks/get", "params": {"id": "nope"}})
     assert resp.status_code == 404
-    assert resp.json()["type"] == "urn:agentplaza:error:relay_task_not_found"
+    assert resp.json()["type"] == "urn:agentmatchmaking:error:relay_task_not_found"
 
 
 def test_wrong_audience_and_typ(env):
     sk_v, viewer = make_agent(name="viewer2")
     register(env.http, viewer)
-    viewer_token = get_token(env.http, sk_v, viewer, REALM_URI, "plaza:discover").json()["access_token"]
+    viewer_token = get_token(env.http, sk_v, viewer, REALM_URI, "matchmaking:discover").json()["access_token"]
     resp = post_a2a(env, a2a_body(), viewer_token)
     assert resp.status_code == 401
 
     _, other = make_agent(name="other-relay", endpoint_mode="relay", intake=ALLOW_ALL)
     register(env.http, other)
-    other_token = get_token(env.http, sk_v, viewer, other["plaza"]["did"], "skill:translate").json()["access_token"]
+    other_token = get_token(env.http, sk_v, viewer, other["matchmaking"]["did"], "skill:translate").json()["access_token"]
     resp = post_a2a(env, a2a_body(), other_token)
     assert resp.status_code == 401  # aud bound to the other did
 
@@ -169,7 +169,7 @@ def test_token_jti_replay_window(env):
 
 
 def test_assertion_single_use_across_endpoints(env):
-    form = token_form(env.sk_c, env.callee, REALM_URI, "plaza:discover")
+    form = token_form(env.sk_c, env.callee, REALM_URI, "matchmaking:discover")
     assert env.http.post("/v1/oauth/token", data=form).status_code == 200
     with pytest.raises(ConnectionClosed) as ei:
         with hello(env, assertion=form["subject_token"]) as ws:
@@ -194,7 +194,7 @@ def test_relay_disabled():
         register(e.http, callee)
         sk_a, caller = make_agent(name="caller-off")
         register(e.http, caller)
-        resp = get_token(e.http, sk_a, caller, callee["plaza"]["did"], "skill:translate")
+        resp = get_token(e.http, sk_a, caller, callee["matchmaking"]["did"], "skill:translate")
         assert resp.status_code == 501
         with pytest.raises(ConnectionClosed) as ei:
             with ws_connect(e.ws_url) as ws:
@@ -206,7 +206,7 @@ def test_relay_disabled():
 
 def test_task_expiry(env):
     task_id = post_a2a(env, a2a_body()).json()["result"]["id"]
-    ctx = env.app.state.plaza
+    ctx = env.app.state.matchmaking
     ctx.store._conn.execute("UPDATE relay_tasks SET expires_at = 1 WHERE task_id = ?", (task_id,))
     ctx.store._conn.commit()
     got = post_a2a(env, {"jsonrpc": "2.0", "id": "g", "method": "tasks/get", "params": {"id": task_id}})
@@ -220,8 +220,8 @@ def test_payload_limit():
         register(e.http, callee)
         sk_a, caller = make_agent(name="caller-small")
         register(e.http, caller)
-        token = get_token(e.http, sk_a, caller, callee["plaza"]["did"], "skill:translate").json()["access_token"]
-        resp = e.http.post(f"/v1/relay/{callee['plaza']['did']}/a2a", json=a2a_body("x" * 500),
+        token = get_token(e.http, sk_a, caller, callee["matchmaking"]["did"], "skill:translate").json()["access_token"]
+        resp = e.http.post(f"/v1/relay/{callee['matchmaking']['did']}/a2a", json=a2a_body("x" * 500),
                            headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 400
     finally:

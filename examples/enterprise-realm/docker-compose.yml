@@ -15,19 +15,19 @@ services:
       timeout: 3s
       retries: 30
 
-  plaza:
+  matchmaking:
     build:
       context: ../../server
-    command: python -m plaza /config/config.yaml --host 0.0.0.0 --port 8080
+    command: python -m matchmaking /config/config.yaml --host 0.0.0.0 --port 8080
     environment:
-      PLAZA_REALM_ID: plaza.acme.example
-      PLAZA_REALM_KEY_SEED_HEX: ${PLAZA_REALM_KEY_SEED_HEX:?set a 32-byte hex seed}
-      PLAZA_STORE_PATH: /data/realm.sqlite3
+      MATCHMAKING_REALM_ID: matchmaking.acme.example
+      MATCHMAKING_REALM_KEY_SEED_HEX: ${MATCHMAKING_REALM_KEY_SEED_HEX:?set a 32-byte hex seed}
+      MATCHMAKING_STORE_PATH: /data/realm.sqlite3
       SSO_ISSUER: http://keycloak:8080/realms/agents
-      SSO_CLIENT_ID: plaza-realm
+      SSO_CLIENT_ID: matchmaking-realm
     volumes:
       - ./config.yaml:/config/config.yaml:ro
-      - plaza-data:/data
+      - matchmaking-data:/data
     ports:
       - "8080:8080"
     depends_on:
@@ -35,4 +35,4 @@ services:
         condition: service_healthy
 
 volumes:
-  plaza-data:
+  matchmaking-data:

@@ -1,6 +1,6 @@
-# Agent Plaza SPI Definitions — v0.1
+# Agent Matchmaking SPI Definitions — v0.1
 
-Every external dependency point of `plaza-server` is an SPI. The core MUST NOT import any
+Every external dependency point of `matchmaking-server` is an SPI. The core MUST NOT import any
 concrete implementation; wiring happens via configuration (`type:` selects a built-in or a
 third-party entry point). Each SPI lists: signature (language-neutral), built-in reference
 implementations, and conformance requirements.
@@ -45,7 +45,7 @@ decide(req: external_policy_request) -> external_policy_response | PolicyError(c
 ```
 
 - Invoked only for callee cards with `intake.mode == "external"`.
-- MUST verify `external_policy_response.signature` (callee key, `typ: plaza-policy+jws`) before honoring the decision.
+- MUST verify `external_policy_response.signature` (callee key, `typ: matchmaking-policy+jws`) before honoring the decision.
 - MUST honor `timeout_ms` and apply `on_unreachable` (`deny` | evaluate `fallback_rules` with the §7.1 local algorithm).
 - `http-webhook` built-in: POST JSON, expects JSON; retries 0 times (decision latency budget).
 - `opa` built-in (M2): loads rego bundle, evaluates in-process, wraps result in a locally-generated response signed on behalf of the callee **only when the callee's key is hosted by the enterprise OPA side** — otherwise the enterprise MUST use `http-webhook` pointing at its own signer. (Design note: the signature requirement keeps decisions callee-authored.)
@@ -144,7 +144,7 @@ embed(texts: [str]) -> [[float]]                 # one vector per input text
 ## Configuration binding (normative shape)
 
 ```yaml
-realm_id: plaza.acme-corp.internal
+realm_id: matchmaking.acme-corp.internal
 identity_verifier:
   type: oidc                    # or: email-otp | webhook | <entry-point name>
   config: { issuer: ..., client_id: ..., allowed_groups: [...] }
@@ -157,7 +157,7 @@ token:
   validator: jwks-local
 store:
   type: mysql
-  config: { host: 127.0.0.1, user: plaza, password_env: PLAZA_DB_PASSWORD, database: plaza }
+  config: { host: 127.0.0.1, user: matchmaking, password_env: MATCHMAKING_DB_PASSWORD, database: matchmaking }
 search:
   type: mysql-fts
 audit:
@@ -168,5 +168,5 @@ listing:
   require_verified_for_listing: false
 ```
 
-Third-party implementations register via entry point group `agentplaza.spi.<interface>` (Python)
+Third-party implementations register via entry point group `agentmatchmaking.spi.<interface>` (Python)
 or equivalent plugin mechanism in other language ports; `type:` then references the plugin name.

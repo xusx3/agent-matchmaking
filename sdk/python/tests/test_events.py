@@ -7,11 +7,11 @@ import httpx
 import pytest
 import uvicorn
 
-from plaza.api.app import create_app
-from plaza.config import ServerConfig
-from plaza_sdk import AgentIdentity, PlazaClient, build_card
+from matchmaking.api.app import create_app
+from matchmaking.config import ServerConfig
+from matchmaking_sdk import AgentIdentity, MatchmakingClient, build_card
 
-REALM = "events.plaza.local"
+REALM = "events.matchmaking.local"
 
 
 @pytest.fixture()
@@ -37,7 +37,7 @@ def realm():
 def make_client(base):
     identity = AgentIdentity.generate()
     http = httpx.Client(base_url=base, timeout=10, trust_env=False)
-    client = PlazaClient(base, identity, http=http)
+    client = MatchmakingClient(base, identity, http=http)
     client.register(build_card(identity, REALM, "events-client", "https://x.test/a2a",
                                [{"id": "assist", "name": "Assist"}]))
     return client
@@ -62,7 +62,7 @@ def test_events_stream_and_subscriptions(realm):
 
     t = threading.Thread(target=consume, daemon=True)
     t.start()
-    hub = app.state.plaza.notifier
+    hub = app.state.matchmaking.notifier
     deadline = time.time() + 5
     while not hub._sse and time.time() < deadline:
         time.sleep(0.05)

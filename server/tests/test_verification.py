@@ -9,14 +9,14 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.testclient import TestClient
 
-from plaza.api.app import create_app
-from plaza.builtin.mail_senders import InMemoryMailSender
-from plaza.core.card import card_hash
-from plaza.core.signing import sign_card
+from matchmaking.api.app import create_app
+from matchmaking.builtin.mail_senders import InMemoryMailSender
+from matchmaking.core.card import card_hash
+from matchmaking.core.signing import sign_card
 from tests.helpers import REALM, make_agent, register
 
 ISSUER = "https://sso.test"
-CLIENT_ID = "plaza-test"
+CLIENT_ID = "matchmaking-test"
 
 _rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _pub_numbers = _rsa_key.public_key().public_numbers()
@@ -79,7 +79,7 @@ def challenge(client, did, method, params=None):
 def test_email_otp_full_flow(env):
     client, mail = env
     _, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
 
     ch = challenge(client, did, "email-otp", {"email": "tester@example.test"})
@@ -104,20 +104,20 @@ def test_email_otp_full_flow(env):
 def test_email_otp_wrong_code(env):
     client, mail = env
     _, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     ch = challenge(client, did, "email-otp", {"email": "tester@example.test"})
     resp = client.post(f"/v1/agents/{did}/verification",
                        json={"challenge_id": ch["challenge_id"],
                              "response": {"email": "tester@example.test", "code": "000000"}})
     assert resp.status_code == 403
-    assert resp.json()["type"] == "urn:agentplaza:error:verification_failed"
+    assert resp.json()["type"] == "urn:agentmatchmaking:error:verification_failed"
 
 
 def test_challenge_single_use(env):
     client, mail = env
     _, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     ch = challenge(client, did, "email-otp", {"email": "tester@example.test"})
     payload = {"challenge_id": ch["challenge_id"],
@@ -125,7 +125,7 @@ def test_challenge_single_use(env):
     assert client.post(f"/v1/agents/{did}/verification", json=payload).status_code == 200
     again = client.post(f"/v1/agents/{did}/verification", json=payload)
     assert again.status_code == 404
-    assert again.json()["type"] == "urn:agentplaza:error:challenge_not_found"
+    assert again.json()["type"] == "urn:agentmatchmaking:error:challenge_not_found"
 
 
 def test_unknown_method(env):
@@ -133,15 +133,15 @@ def test_unknown_method(env):
     _, card = make_agent()
     register(client, card)
     resp = client.post(
-        f"/v1/agents/{card['plaza']['did']}/verification-challenge", json={"method": "carrier-pigeon"})
+        f"/v1/agents/{card['matchmaking']['did']}/verification-challenge", json={"method": "carrier-pigeon"})
     assert resp.status_code == 403
-    assert resp.json()["type"] == "urn:agentplaza:error:verification_failed"
+    assert resp.json()["type"] == "urn:agentmatchmaking:error:verification_failed"
 
 
 def test_oidc_sso_flow(env):
     client, _ = env
     _, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
 
     ch = challenge(client, did, "sso")
@@ -165,7 +165,7 @@ def test_oidc_sso_flow(env):
 def test_oidc_bad_nonce(env):
     client, _ = env
     _, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     ch = challenge(client, did, "sso")
     now = int(time.time())
@@ -179,7 +179,7 @@ def test_oidc_bad_nonce(env):
 def test_oidc_bad_aud(env):
     client, _ = env
     _, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     ch = challenge(client, did, "sso")
     now = int(time.time())
@@ -193,7 +193,7 @@ def test_oidc_bad_aud(env):
 def test_owner_token_revokes_without_agent_key(env):
     client, mail = env
     sk, card = make_agent()
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     ch = challenge(client, did, "email-otp", {"email": "tester@example.test"})
     resp = client.post(f"/v1/agents/{did}/verification",
@@ -204,7 +204,7 @@ def test_owner_token_revokes_without_agent_key(env):
     # owner token scoped to another agent is rejected
     _, other = make_agent(name="agent-b")
     register(client, other)
-    bad = client.delete(f"/v1/agents/{other['plaza']['did']}",
+    bad = client.delete(f"/v1/agents/{other['matchmaking']['did']}",
                         headers={"Authorization": f"Bearer {owner_token}"})
     assert bad.status_code == 401
 
@@ -216,7 +216,7 @@ def test_owner_token_revokes_without_agent_key(env):
 def test_verification_survives_card_update(env):
     client, mail = env
     sk, card = make_agent()  # owner_sub defaults to tester@example.test
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     ch = challenge(client, did, "email-otp", {"email": "tester@example.test"})
     client.post(f"/v1/agents/{did}/verification",
@@ -234,7 +234,7 @@ def test_verification_survives_card_update(env):
 def test_owner_token_grants_access_to_non_public_card(env):
     client, mail = env
     _, card = make_agent(visibility={"mode": "authenticated"})
-    did = card["plaza"]["did"]
+    did = card["matchmaking"]["did"]
     register(client, card)
     assert client.get(f"/v1/agents/{did}").status_code == 404  # anonymous blocked
 

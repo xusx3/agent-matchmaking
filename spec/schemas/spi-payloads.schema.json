@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:agentplaza:schema:spi-payloads:0.1",
-  "title": "Agent Plaza SPI wire payloads (plaza/0.1)",
-  "description": "Payload schemas for the pluggable service-provider interfaces. In-process SPIs (IdentityVerifier, ClaimsMapper, TokenValidator, Store, SearchBackend, AuditSink, Notifier) are defined as language interfaces in spi.md; the defs below cover the payloads that cross a wire (webhook verifier, external policy decision point) plus the data shapes shared across SPIs (search, audit, notification). Each def has an $anchor for direct reference, e.g. urn:agentplaza:schema:spi-payloads:0.1#external_policy_request.",
+  "$id": "urn:agentmatchmaking:schema:spi-payloads:0.1",
+  "title": "Agent Matchmaking SPI wire payloads (matchmaking/0.1)",
+  "description": "Payload schemas for the pluggable service-provider interfaces. In-process SPIs (IdentityVerifier, ClaimsMapper, TokenValidator, Store, SearchBackend, AuditSink, Notifier) are defined as language interfaces in spi.md; the defs below cover the payloads that cross a wire (webhook verifier, external policy decision point) plus the data shapes shared across SPIs (search, audit, notification). Each def has an $anchor for direct reference, e.g. urn:agentmatchmaking:schema:spi-payloads:0.1#external_policy_request.",
   "$defs": {
     "verifier_begin_request": {
       "$anchor": "verifier_begin_request",
@@ -10,7 +10,7 @@
       "additionalProperties": false,
       "required": ["agent_did", "owner_type"],
       "properties": {
-        "agent_did": { "type": "string", "pattern": "^did:plaza:" },
+        "agent_did": { "type": "string", "pattern": "^did:matchmaking:" },
         "owner_type": { "enum": ["person", "org"] },
         "params": { "type": "object", "description": "Method-specific inputs supplied by the requester (e.g. {email} for email-otp)" }
       }
@@ -52,7 +52,7 @@
           "required": ["sub"],
           "properties": { "sub": { "type": "string" } },
           "additionalProperties": true,
-          "description": "Provider-agnostic owner claims stored into card plaza.owner.claims"
+          "description": "Provider-agnostic owner claims stored into card matchmaking.owner.claims"
         }
       }
     },
@@ -68,13 +68,13 @@
           "additionalProperties": false,
           "required": ["did", "realm", "cert_level"],
           "properties": {
-            "did": { "type": "string", "pattern": "^did:plaza:" },
+            "did": { "type": "string", "pattern": "^did:matchmaking:" },
             "realm": { "type": "string", "maxLength": 253 },
             "cert_level": { "enum": ["L0", "L1", "L2", "L3"] },
             "owner_claims": { "type": "object" }
           }
         },
-        "callee_did": { "type": "string", "pattern": "^did:plaza:" },
+        "callee_did": { "type": "string", "pattern": "^did:matchmaking:" },
         "scopes": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^skill:" } },
         "context": { "type": "object", "description": "Optional hints (task description hash, requested rate, ...)" },
         "nonce": { "type": "string", "maxLength": 64 },
@@ -121,7 +121,7 @@
       "additionalProperties": false,
       "required": ["did", "name", "description", "form", "cert_level", "realm", "skills", "updated_at"],
       "properties": {
-        "did": { "type": "string", "pattern": "^did:plaza:" },
+        "did": { "type": "string", "pattern": "^did:matchmaking:" },
         "name": { "type": "string" },
         "description": { "type": "string", "maxLength": 512 },
         "form": { "enum": ["service", "cli", "im-bot", "virtual-employee"] },
@@ -172,7 +172,7 @@
       "properties": {
         "ts": { "type": "integer" },
         "event": { "enum": ["agent_registered", "agent_updated", "agent_revoked", "agent_expired"] },
-        "did": { "type": "string", "pattern": "^did:plaza:" },
+        "did": { "type": "string", "pattern": "^did:matchmaking:" },
         "summary": { "type": "object" }
       }
     }

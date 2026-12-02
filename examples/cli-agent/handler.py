@@ -6,7 +6,7 @@ daemon only cares about the stdin/stdout contract.
 import json
 import sys
 
-ZH_EN = {"你好": "hello", "世界": "world", "智能体": "agent", "广场": "plaza"}
+ZH_EN = {"你好": "hello", "世界": "world", "智能体": "agent", "撮合": "matchmaking"}
 
 
 def main():

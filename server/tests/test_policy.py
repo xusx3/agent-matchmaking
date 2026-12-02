@@ -1,7 +1,7 @@
 """Run the frozen policy decision cases through the production evaluator."""
 import pytest
 
-from plaza.core.policy import CallerContext, evaluate
+from matchmaking.core.policy import CallerContext, evaluate
 
 
 def test_policy_decision_cases(policy_cases):

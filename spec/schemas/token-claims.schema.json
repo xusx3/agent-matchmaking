@@ -1,17 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:agentplaza:schema:token-claims:0.1",
-  "title": "Agent Plaza access token claims (plaza/0.1)",
-  "description": "JWT claims for tokens issued by a Plaza realm. typ=access tokens authorize agent-to-agent calls (aud = callee DID). typ=viewer tokens authorize discovery API access (aud = realm URI, scope = 'plaza:discover'). typ=owner tokens authorize owner-side management of one agent (sub = owner_key, did = agent DID; see protocol.md §9.1). Signed with EdDSA by the realm; verifiers use the realm JWKS at GET /v1/.well-known/jwks.json.",
+  "$id": "urn:agentmatchmaking:schema:token-claims:0.1",
+  "title": "Agent Matchmaking access token claims (matchmaking/0.1)",
+  "description": "JWT claims for tokens issued by a Matchmaking realm. typ=access tokens authorize agent-to-agent calls (aud = callee DID). typ=viewer tokens authorize discovery API access (aud = realm URI, scope = 'matchmaking:discover'). typ=owner tokens authorize owner-side management of one agent (sub = owner_key, did = agent DID; see protocol.md §9.1). Signed with EdDSA by the realm; verifiers use the realm JWKS at GET /v1/.well-known/jwks.json.",
   "type": "object",
   "additionalProperties": true,
   "required": ["iss", "sub", "aud", "iat", "exp", "jti", "scope", "typ"],
   "properties": {
     "iss": { "type": "string", "format": "uri", "description": "Realm URI: https://{realm_id}" },
-    "sub": { "type": "string", "pattern": "^(did:plaza:|[0-9a-f]{32}$)", "description": "Caller agent DID (access/viewer) or owner_key (owner tokens)" },
+    "sub": { "type": "string", "pattern": "^(did:matchmaking:|[0-9a-f]{32}$)", "description": "Caller agent DID (access/viewer) or owner_key (owner tokens)" },
     "aud": {
       "type": "string",
-      "pattern": "^(did:plaza:|https://)",
+      "pattern": "^(did:matchmaking:|https://)",
       "description": "Callee agent DID (access token) or realm URI (viewer token)"
     },
     "iat": { "type": "integer" },
@@ -20,7 +20,7 @@
     "typ": { "enum": ["access", "viewer", "owner"] },
     "scope": {
       "type": "string",
-      "description": "Space-separated. Grammar: 'skill:{skill_id}' (access) or 'plaza:discover' (viewer)."
+      "description": "Space-separated. Grammar: 'skill:{skill_id}' (access) or 'matchmaking:discover' (viewer)."
     },
     "cert_level": { "enum": ["L0", "L1", "L2", "L3"], "description": "Caller cert level at issuance time" },
     "owner_claims": {
@@ -35,7 +35,7 @@
       "properties": {
         "decision": { "const": "allow" },
         "ttl": { "type": "integer", "minimum": 0 },
-        "signed_by": { "type": "string", "pattern": "^did:plaza:" },
+        "signed_by": { "type": "string", "pattern": "^did:matchmaking:" },
         "extra_claims": { "type": "object" }
       }
     },
